@@ -98,8 +98,6 @@ export const StudentManagement: React.FC = () => {
   const [cascadeErrorMsg, setCascadeErrorMsg] = useState<string | null>(null);
   const [generalError, setGeneralError] = useState<string | null>(null);
 
-  const [showClearConfirmModal, setShowClearConfirmModal] = useState(false);
-  const [isClearingStudents, setIsClearingStudents] = useState(false);
 
   // Active semester & student counts per year (1st, 2nd, 3rd, 4th Year) + graduated count
   const [deptYearStats, setDeptYearStats] = useState<Record<number, { count: number; activeSem: number }>>({
@@ -671,14 +669,14 @@ export const StudentManagement: React.FC = () => {
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-              Student Information & Cohort Management
+              Student management
             </h1>
             <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-rose-50 text-[#7B1113] border border-rose-200">
               Dept: {deptCode}
             </span>
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            Department student database, structured year-wise records, parent phone records, and strictly sequential promotions.
+            Select a year to add, import or update student records.
           </p>
         </div>
 
@@ -795,20 +793,12 @@ export const StudentManagement: React.FC = () => {
                     }`}
                   >
                     <ArrowUpRight className={`w-3.5 h-3.5 ${isCohortEmpty ? 'text-slate-400' : 'text-blue-700'}`} />
-                    <span>Controlled Cohort Promotion</span>
+                    <span>Promote students</span>
                   </button>
                 );
               })()}
 
-              <button
-                type="button"
-                onClick={() => setShowClearConfirmModal(true)}
-                title="Clear all student records to test fresh inputs/uploads from scratch"
-                className="px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg shadow-sm flex items-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5 text-rose-600" />
-                <span>Reset / Clear Students</span>
-              </button>
+
             </div>
           )}
         </div>
@@ -820,7 +810,7 @@ export const StudentManagement: React.FC = () => {
             { id: 2, label: '2nd Year', oddSem: 3, evenSem: 4 },
             { id: 3, label: '3rd Year', oddSem: 5, evenSem: 6 },
             { id: 4, label: '4th Year', oddSem: 7, evenSem: 8 },
-            { id: 'graduated', label: 'Previous Graduated', oddSem: 0, evenSem: 0 },
+            { id: 'graduated', label: 'Graduates', oddSem: 0, evenSem: 0 },
           ].map((item) => {
             const isSelected = activeTab === item.id;
             const isYear = typeof item.id === 'number';
@@ -1497,7 +1487,7 @@ export const StudentManagement: React.FC = () => {
         </div>
       )}
 
-      {/* Controlled Cohort Promotion Modal */}
+      {/* Promote students Modal */}
       {showPromotionModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-xl w-full p-6 max-h-[90vh] overflow-y-auto">
@@ -1640,7 +1630,7 @@ export const StudentManagement: React.FC = () => {
                 </div>
                 <div>
                   <h2 className="text-sm font-bold text-slate-900">
-                    Confirm Controlled Cohort Promotion
+                    Confirm Promote students
                   </h2>
                   <p className="text-[11px] text-slate-500">
                     {semesterPlan?.cycle === 'ODD'
@@ -1696,7 +1686,7 @@ export const StudentManagement: React.FC = () => {
                           <div className="font-semibold text-slate-900">{m.action}</div>
                           <div className="text-[10px] text-slate-500">
                             {m.toSemester === 9 || m.toSemester === 'GRADUATED'
-                              ? 'Archived permanently to Previous Graduated Alumni'
+                              ? 'Archived permanently to Graduates Alumni'
                               : `Advances cohort into Year ${m.toYear}`}
                           </div>
                         </div>
@@ -1732,10 +1722,10 @@ export const StudentManagement: React.FC = () => {
                 <div className="p-3 bg-purple-50 border border-purple-200 rounded-xl text-purple-950 text-[11px] space-y-1">
                   <div className="font-bold flex items-center gap-1.5 text-purple-900">
                     <GraduationCap className="w-4 h-4 text-purple-700" />
-                    <span>Previous Graduated Batch Replacement Notice</span>
+                    <span>Graduates Batch Replacement Notice</span>
                   </div>
                   <p className="text-[10px] text-purple-800 leading-relaxed">
-                    {semesterPlan.willGraduateCount} graduating 4th-year seniors (8th Sem) will move into <strong>Previous Graduated</strong>, cleanly replacing the older graduated batch.
+                    {semesterPlan.willGraduateCount} graduating 4th-year seniors (8th Sem) will move into <strong>Graduates</strong>, cleanly replacing the older graduated batch.
                   </p>
                 </div>
               )}
@@ -1796,58 +1786,6 @@ export const StudentManagement: React.FC = () => {
                 className="px-4 py-1.5 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-lg shadow-sm disabled:opacity-50"
               >
                 {isDeleting ? 'Deleting...' : 'Yes, Delete Record'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* In-app Clear All Students Confirmation Modal */}
-      {showClearConfirmModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl border border-slate-200 max-w-sm w-full p-5 text-center animate-in fade-in-50">
-            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-3">
-              <Trash2 className="w-6 h-6" />
-            </div>
-            <h3 className="text-sm font-bold text-slate-900 mb-1">Clear Student Database?</h3>
-            <p className="text-xs text-slate-500 mb-4 leading-relaxed">
-              This will remove all uploaded and entered student records from the database, allowing you to enter or import and test from scratch.
-            </p>
-            <div className="flex items-center justify-center gap-2">
-              <button
-                type="button"
-                disabled={isClearingStudents}
-                onClick={() => setShowClearConfirmModal(false)}
-                className="px-3.5 py-1.5 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={isClearingStudents}
-                onClick={async () => {
-                  setIsClearingStudents(true);
-                  try {
-                    const res = await authFetch('/api/students/clear-all', {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ departmentId: deptId }),
-                    });
-                    if (res.ok) {
-                      await fetchStudents();
-                      await fetchDeptStats();
-                      setShowClearConfirmModal(false);
-                    }
-                  } catch (err) {
-                    console.error(err);
-                  } finally {
-                    setIsClearingStudents(false);
-                  }
-                }}
-                className="px-4 py-1.5 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-lg shadow-sm disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>{isClearingStudents ? 'Clearing Records...' : 'Yes, Clear All Students'}</span>
               </button>
             </div>
           </div>

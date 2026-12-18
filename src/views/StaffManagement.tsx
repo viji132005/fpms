@@ -64,6 +64,7 @@ export const StaffManagement: React.FC = () => {
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const [access, setAccess] = useState<{ email: string; password: string } | null>(null);
   const fetchStaff = () => {
     setIsLoading(true);
     let url = `/api/staff?departmentId=${encodeURIComponent(deptId)}&`;
@@ -123,6 +124,8 @@ export const StaffManagement: React.FC = () => {
         body: JSON.stringify(hodForm),
       });
       if (res.ok) {
+        const created = await res.json();
+        if (created.temporaryPassword) setAccess({ email: created.hodUser.email, password: created.temporaryPassword });
         setShowHodModal(false);
         fetchStaff();
       } else {
@@ -134,6 +137,19 @@ export const StaffManagement: React.FC = () => {
     } finally {
       setHodSaving(false);
     }
+  };
+
+  const [staffError, setStaffError] = useState('');
+  const resetStaff = async (member: StaffProfile) => {
+    if (!window.confirm('Reset sign-in for ' + member.fullName + '? They will be signed out immediately.')) return;
+    setStaffError('');
+    try {
+      const res = await authFetch('/api/staff/' + encodeURIComponent(member.userId) + '/reset-password', { method: 'POST' });
+      const result = await res.json();
+      if (!res.ok) return setStaffError(result.error || 'Reset failed.');
+      setAccess({ email: result.email, password: result.temporaryPassword });
+      window.scrollTo(0, 0);
+    } catch { setStaffError('Unable to reset this account. Try again.'); }
   };
 
   const confirmDeleteStaff = async () => {
@@ -207,6 +223,7 @@ export const StaffManagement: React.FC = () => {
         setIsSubmitting(false);
         return;
       }
+      setAccess({ email: data.user.email, password: data.temporaryPassword });
       setShowAddModal(false);
       setSearch('');
       setFormData({
@@ -257,6 +274,13 @@ export const StaffManagement: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {staffError && <p role="alert" className="text-rose-800 p-3">{staffError}</p>}
+      {access && <section role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-5 text-sm space-y-3">
+        <h2 className="font-semibold">Temporary password for {access.email}</h2>
+        <code className="block select-all break-all text-base">{access.password}</code>
+        <p>Share this privately. The password is shown once and must be changed on first sign-in.</p>
+        <button className="bg-slate-900 rounded-lg px-4 py-2 text-white" onClick={() => setAccess(null)}>Dismiss</button>
+      </section>}
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
         <div>
@@ -444,6 +468,9 @@ export const StaffManagement: React.FC = () => {
                     {user?.role === 'ADMIN' && (
                       <td className="py-3 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
+                          <button onClick={() => resetStaff(member)} className="py-2 px-2 text-xs text-slate-700 hover:underline">
+                            Reset password
+                          </button>
                           <button
                             onClick={() => {
                               setEditingStaff(member);
@@ -487,7 +514,7 @@ export const StaffManagement: React.FC = () => {
                   Add {addStaffType === 'teaching' ? 'Teaching Faculty' : 'Non-Teaching Staff'}
                 </h2>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Email & phone will serve as initial login credentials with default password.
+                  A temporary password will appear after you save this staff member.
                 </p>
               </div>
               <button
@@ -827,10 +854,11 @@ export const StaffManagement: React.FC = () => {
             <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-3">
               <AlertTriangle className="w-6 h-6" />
             </div>
+            {formError && <p className="text-rose-800" role="alert">{formError}</p>}
             <h3 className="text-sm font-bold text-slate-900 mb-1">Remove Staff Member?</h3>
             <p className="text-xs text-slate-500 mb-4">
               Are you sure you want to remove <strong className="text-slate-800">{deleteTarget.name}</strong>?
-              This will deactivate their login access and department records permanently.
+              This removes the staff account and profile.
             </p>
             <div className="flex items-center justify-center gap-2">
               <button

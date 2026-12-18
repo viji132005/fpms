@@ -13,7 +13,7 @@ export const CrestLogo: React.FC<CrestLogoProps> = ({
   size = 'md',
   showText = true,
   textColor = 'text-slate-900',
-  src = '/assets/aistudio/mit_logo_e728531b.webp',
+  src = '/mit_logo.webp',
 }) => {
   const [imgError, setImgError] = useState(false);
 

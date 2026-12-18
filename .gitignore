@@ -6,3 +6,11 @@ coverage/
 *.log
 .env*
 !.env.example
+data/
+*.db
+*.sqlite*
+*.tmp
+*.pem
+*.key
+playwright-report/
+test-results/

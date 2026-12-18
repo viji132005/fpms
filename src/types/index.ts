@@ -243,7 +243,7 @@ export interface PortfolioItem {
   details: Record<string, any>;
   evidenceDocUrl?: string;
   evidenceDocName?: string;
-  status: 'VERIFIED' | 'DRAFT' | 'REJECTED';
+  status: 'RECORDED' | 'VERIFIED' | 'DRAFT' | 'REJECTED';
   createdAt: string;
 }
 

@@ -77,13 +77,13 @@ export const Navbar: React.FC<NavbarProps> = ({ onSignInClick }) => {
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-5">
         {/* Zone 1: Brand wordmark & crest */}
         <div
-          onClick={() => setActiveTab(isMasterAdmin ? 'master-departments' : 'dashboard')}
+          onClick={() => !user ? window.scrollTo(0, 0) : setActiveTab(isMasterAdmin ? 'master-departments' : 'dashboard')}
           className="cursor-pointer shrink-0"
         >
-          <CrestLogo size="md" showText={true} />
+          <span className="hidden sm:block"><CrestLogo size="md" /></span><span className="sm:hidden inline-flex gap-2 items-center font-bold"><CrestLogo size="sm" showText={false}/> FPMS</span>
         </div>
 
         {/* Zone 2: Navigation Links */}
@@ -155,7 +155,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onSignInClick }) => {
 
                 {/* Dropdown Menu */}
                 {isNotifOpen && (
-                  <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-xl shadow-2xl border border-slate-200 py-1 z-50 animate-in fade-in-50 zoom-in-95">
+                  <div className="fixed inset-x-3 top-16 sm:absolute sm:inset-auto sm:right-0 mt-2 sm:w-96 bg-white rounded-xl shadow-2xl border border-slate-200 py-1 z-50 animate-in fade-in-50 zoom-in-95">
                     {/* Popover Header */}
                     <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
                       <div className="flex items-center gap-2">
@@ -282,7 +282,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onSignInClick }) => {
                     isMasterAdmin
                       ? 'master-departments'
                       : user.role === 'ADMIN'
-                      ? 'settings'
+                      ? 'security'
                       : 'profile'
                   )
                 }

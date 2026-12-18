@@ -42,88 +42,33 @@ export function generateDeterministicReport(
 ): GeneratedReportResponse {
   const { facultyName, designation, departmentName, academicYear, records } = req;
 
-  const publications = records.filter((r) => r.category === 'PUBLICATION');
-  const patents = records.filter((r) => r.category === 'PATENT');
-  const fdps = records.filter(
-    (r) =>
-      r.category === 'FDP' ||
-      r.category === 'WORKSHOP' ||
-      r.category === 'CONFERENCE' ||
-      r.category === 'SEMINAR'
-  );
-  const awards = records.filter(
-    (r) => r.category === 'AWARD' || r.category === 'CERTIFICATION'
-  );
-
-  const sections = [
-    {
-      heading: 'I. Research Publications in Indexed Journals & Conferences',
-      recordCount: publications.length,
-      items:
-        publications.length > 0
-          ? publications.map(
-              (p, idx) =>
-                `[${idx + 1}] "${p.title}" — Authors: ${p.details.authors || facultyName}. Journal/Conference: ${p.details.journal || 'Peer Reviewed'}. Indexing: ${p.details.indexing || 'Verified'}. DOI: ${p.details.doi || 'N/A'}. Date: ${p.eventDate}.`
-            )
-          : ['No verified research publications recorded for this academic period.'],
-    },
-    {
-      heading: 'II. Intellectual Property & Patents',
-      recordCount: patents.length,
-      items:
-        patents.length > 0
-          ? patents.map(
-              (pat, idx) =>
-                `[${idx + 1}] "${pat.title}" — App No: ${pat.details.applicationNumber || 'N/A'}. Status: ${pat.details.status || 'Filed'}. Jurisdiction: ${pat.details.jurisdiction || 'Indian Patent Office'}. Inventors: ${pat.details.inventors || facultyName}. Filing Date: ${pat.eventDate}.`
-            )
-          : ['No patent filings or grants recorded for this academic period.'],
-    },
-    {
-      heading: 'III. Faculty Development Programs (FDPs), Workshops & Conferences',
-      recordCount: fdps.length,
-      items:
-        fdps.length > 0
-          ? fdps.map(
-              (f, idx) =>
-                `[${idx + 1}] [${f.category}] "${f.title}" — Organized by: ${f.details.organizer || 'Academic Institution'}. Duration: ${f.details.durationDays ? f.details.durationDays + ' Days' : 'Completed'}. Mode: ${f.details.mode || 'Offline'}. Date: ${f.eventDate}.`
-            )
-          : ['No FDP, workshop, or conference participations recorded.'],
-    },
-    {
-      heading: 'IV. Honors, Certifications & Institutional Recognitions',
-      recordCount: awards.length,
-      items:
-        awards.length > 0
-          ? awards.map(
-              (a, idx) =>
-                `[${idx + 1}] [${a.category}] "${a.title}" — Conferring Body: ${a.details.awardedBy || a.details.issuer || 'Institutional Council'}. Details: ${a.details.cashPrize || a.details.category || 'Certificate of Merit'}. Date: ${a.eventDate}.`
-            )
-          : ['No additional awards or certifications recorded.'],
-    },
-  ];
-
-  const totalPubs = publications.length;
-  const totalPats = patents.length;
-  const totalFdps = fdps.length;
-  const totalAwd = awards.length;
-
-  const executiveSummary =
-    `This institutional academic portfolio appraisal report compiles verified contributions for ${facultyName}, ${designation} in the Department of ${departmentName} at Maharaja Institute of Technology, Mysore for the academic year ${academicYear}. ` +
-    `During this assessment cycle, the faculty member contributed ${totalPubs} research publication(s), filed/granted ${totalPats} patent(s), completed ${totalFdps} professional development programs (FDPs/workshops), and earned ${totalAwd} honor(s)/certification(s). All records have been verified against institutional repository documents.`;
-
+  const groups = new Map<string, PortfolioItem[]>();
+  for (const record of records) {
+    const key = record.category.trim() || 'Other';
+    const list = groups.get(key) ?? [];
+    list.push(record);
+    groups.set(key, list);
+  }
+  const sections = [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([heading, items]) => ({
+    heading,
+    recordCount: items.length,
+    items: items.sort((a, b) => a.eventDate.localeCompare(b.eventDate))
+      .map(r => [r.eventDate, r.title, r.evidenceDocName].filter(Boolean).join(' · ')),
+  }));
+  const count = (pattern: RegExp) => records.filter(r => pattern.test(r.category)).length;
   return {
-    title: `Academic Performance & Portfolio Appraisal Report (${academicYear})`,
-    academicYear,
-    facultyName,
-    departmentName,
-    executiveSummary,
+    title: 'Annual activity report · ' + academicYear,
+    academicYear, facultyName, departmentName,
+    executiveSummary: records.length
+      ? records.length + ' entries across ' + sections.length + ' categories for ' + academicYear + '.'
+      : 'No activities recorded for this academic year.',
     sections,
     statisticalMetrics: {
-      totalPublications: totalPubs,
-      totalPatents: totalPats,
-      totalFdpsAndConferences: totalFdps,
-      totalAwards: totalAwd,
-      verifiedCount: records.filter((r) => r.status === 'VERIFIED').length,
+      totalPublications: count(/publication|journal|conference paper/i),
+      totalPatents: count(/patent/i),
+      totalFdpsAndConferences: count(/fdp|workshop|seminar|^conference$/i),
+      totalAwards: count(/award|certification/i),
+      verifiedCount: records.filter(r => r.status === 'VERIFIED').length,
     },
     generatedVia: 'DETERMINISTIC_FALLBACK',
     generatedAt: new Date().toISOString(),
@@ -137,7 +82,7 @@ export function generateDeterministicReport(
 export async function generateGroundedGeminiReport(
   req: GroundedReportRequest
 ): Promise<GeneratedReportResponse> {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.FPMS_ALLOW_EXTERNAL_AI === 'true' ? process.env.GEMINI_API_KEY : undefined;
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY' || apiKey.trim() === '') {
     console.log('[AI Report] Gemini API key not set, using deterministic fallback.');
     return generateDeterministicReport(req);
@@ -186,7 +131,7 @@ Return your response in pure valid JSON format with keys:
 
     const response = await Promise.race([
       ai.models.generateContent({
-        model: 'gemini-3.8-flash',
+        model: process.env.FPMS_GEMINI_MODEL || 'gemini-2.5-flash',
         contents: [
           {
             role: 'user',
@@ -252,7 +197,7 @@ export async function consultReportAssistant(
   context: AssistantFacultyContext,
   history?: ChatTurn[]
 ): Promise<string> {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.FPMS_ALLOW_EXTERNAL_AI === 'true' ? process.env.GEMINI_API_KEY : undefined;
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY' || apiKey.trim() === '') {
     return generateLocalAssistantResponse(prompt, context);
   }
@@ -307,7 +252,7 @@ Style and Formatting Guidelines:
 
     const response = await Promise.race([
       ai.models.generateContent({
-        model: 'gemini-3.8-flash',
+        model: process.env.FPMS_GEMINI_MODEL || 'gemini-2.5-flash',
         contents,
       }),
       timeoutPromise,

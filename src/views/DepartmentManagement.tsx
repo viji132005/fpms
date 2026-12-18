@@ -55,7 +55,6 @@ export const DepartmentManagement: React.FC = () => {
   const [deptAdminCredForm, setDeptAdminCredForm] = useState({
     adminName: '',
     adminEmail: '',
-    adminPassword: '',
     adminStaffId: '',
   });
 
@@ -74,7 +73,6 @@ export const DepartmentManagement: React.FC = () => {
     adminName: '',
     adminEmail: '',
     adminPhone: '',
-    adminPassword: 'mitm123',
   });
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -99,12 +97,11 @@ export const DepartmentManagement: React.FC = () => {
   const handleCodeChange = (rawCode: string) => {
     const cleanCode = rawCode.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
     const suggestedEmail = cleanCode ? `${cleanCode.toLowerCase()}.admin@mitmysore.in` : '';
-    const suggestedPassword = cleanCode ? `mitm@${cleanCode.toLowerCase()}2026` : '';
     setProvisionForm((prev) => ({
       ...prev,
       code: cleanCode,
-      adminEmail: prev.adminEmail || suggestedEmail,
-      adminPassword: prev.adminPassword || suggestedPassword,
+      adminEmail: !prev.adminEmail || prev.adminEmail === prev.code.toLowerCase() + '.admin@mitmysore.in'
+        ? suggestedEmail : prev.adminEmail,
     }));
   };
 
@@ -128,9 +125,10 @@ export const DepartmentManagement: React.FC = () => {
       }
 
       setShowProvisionModal(false);
+      setCopiedKey(false);
       setHandoverCard(data.handoverCard);
       setSuccessBanner(
-        `Department "${data.department.name}" (${data.department.code}) provisioned successfully with separate portal & isolated credentials!`
+        `Department "${data.department.name}" (${data.department.code}) created.`
       );
       setProvisionForm({
         name: '',
@@ -138,7 +136,6 @@ export const DepartmentManagement: React.FC = () => {
         adminName: '',
         adminEmail: '',
         adminPhone: '',
-        adminPassword: 'mitm123',
       });
       fetchDepartments();
     } catch (err: any) {
@@ -207,7 +204,6 @@ export const DepartmentManagement: React.FC = () => {
     setDeptAdminCredForm({
       adminName: existingName,
       adminEmail: existingEmail,
-      adminPassword: dept.savedCredentials?.temporaryPassword || 'mitm123',
       adminStaffId: dept.savedCredentials?.staffId || `MITM-${dept.code}-ADM`,
     });
     setShowDeptCredModal(true);
@@ -224,7 +220,10 @@ export const DepartmentManagement: React.FC = () => {
       const res = await authFetch(`/api/departments/${targetDeptForCreds.id}/reset-admin-credentials`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(deptAdminCredForm),
+        body: JSON.stringify({
+          fullName: deptAdminCredForm.adminName, email: deptAdminCredForm.adminEmail,
+          staffId: deptAdminCredForm.adminStaffId,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -233,6 +232,8 @@ export const DepartmentManagement: React.FC = () => {
         return;
       }
 
+      setCopiedKey(false);
+      setHandoverCard(data.handoverCard);
       setShowDeptCredModal(false);
       setSuccessBanner(
         `Department Admin credentials updated for ${targetDeptForCreds.name} (${targetDeptForCreds.code})!`
@@ -247,31 +248,6 @@ export const DepartmentManagement: React.FC = () => {
 
 
 
-  // View Handover Slip
-  const viewDepartmentHandoverSlip = (dept: Department) => {
-    const isISE = dept.code === 'ISE' || dept.id === 'dept-ise';
-    const email =
-      dept.savedCredentials?.email ||
-      (isISE ? 'ise.admin@mitmysore.in' : `${dept.code.toLowerCase()}.admin@mitmysore.in`);
-    const password = dept.savedCredentials?.temporaryPassword || 'mitm123';
-    const adminName =
-      dept.savedCredentials?.adminName ||
-      (isISE ? 'Prof. K. S. Manjunath (ISE Admin)' : `${dept.name} Administrator`);
-
-    setHandoverCard({
-      departmentName: dept.name,
-      departmentCode: dept.code,
-      adminName,
-      email,
-      temporaryPassword: password,
-      role: 'Department Administrator (ADMIN)',
-      loginUrl: '/login',
-      issuedAt: dept.savedCredentials?.issuedAt || new Date().toISOString(),
-      instructions:
-        'Official credentials issued by Institutional Master Admin. Use institutional email and password to log in and manage departmental timetables, courses, faculty, and student cohorts.',
-    });
-  };
-
   const copyHandoverCard = () => {
     if (!handoverCard) return;
     const text = `
@@ -285,7 +261,7 @@ Authorized Officer: ${handoverCard.adminName}
 Role: ${handoverCard.role}
 Login Email: ${handoverCard.email}
 Password: ${handoverCard.temporaryPassword}
-Portal URL: ${handoverCard.loginUrl}
+Portal URL: ${window.location.origin}/login
 Issued At: ${handoverCard.issuedAt}
 Notice: ${handoverCard.instructions}
 =====================================================
@@ -311,17 +287,17 @@ Notice: ${handoverCard.instructions}
           <div className="flex items-center gap-2">
             <span className="px-3 py-1 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1.5 font-mono">
               <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
-              MASTER ADMINISTRATOR PORTAL
+              MASTER ADMIN
             </span>
-            <span className="text-xs text-amber-200/80 font-mono">
+            <span className="text-xs text-amber-200/80 font-mono truncate">
               {user?.email}
             </span>
           </div>
           <h1 className="text-xl font-extrabold tracking-tight">
-            Institutional Department Portals & Central Governance
+            Department portals
           </h1>
           <p className="text-xs text-slate-300 max-w-xl">
-            Each provisioned department operates as an independent portal with separate data entry, timetables, and designated Department Administrators.
+            Create a department, assign its administrator or update access.
           </p>
         </div>
 
@@ -359,7 +335,7 @@ Notice: ${handoverCard.instructions}
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
           <input
             type="text"
-            placeholder="Search department by name, code (e.g. ISE, AIDS), or admin..."
+            placeholder="Search by department or code" aria-label="Search departments"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#7B1113] focus:border-transparent transition-all"
@@ -386,8 +362,8 @@ Notice: ${handoverCard.instructions}
         ) : filteredDepts.length === 0 ? (
           <div className="col-span-full bg-white rounded-xl border border-slate-200 p-12 text-center text-xs text-slate-500">
             <Building2 className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-            <p className="font-semibold text-slate-700">No departments found matching &quot;{searchQuery}&quot;</p>
-            <p className="text-slate-400 mt-1">Click &quot;Add Department&quot; above to create one.</p>
+            <p className="font-semibold text-slate-700">{searchQuery ? 'No matching departments' : 'Create your first department'}</p>
+            <p className="text-slate-400 mt-1">{searchQuery ? 'Try another name or department code.' : 'Select Add Department and enter the administrator’s email.'}</p>
           </div>
         ) : (
           filteredDepts.map((dept) => {
@@ -398,7 +374,6 @@ Notice: ${handoverCard.instructions}
             const adminEmail =
               dept.savedCredentials?.email ||
               (isISE ? 'ise.admin@mitmysore.in' : `${dept.code.toLowerCase()}.admin@mitmysore.in`);
-            const adminPassword = dept.savedCredentials?.temporaryPassword || 'mitm123';
 
             return (
               <div
@@ -453,8 +428,7 @@ Notice: ${handoverCard.instructions}
                     </div>
 
                     <div className="text-[10px] text-slate-400 font-mono flex items-center justify-between">
-                      <span>Password: <strong className="text-slate-700">{adminPassword}</strong></span>
-                      <span className="text-[9px] text-slate-400">Isolated Portal</span>
+                      <span className="text-[9px] text-slate-400">Department administrator</span>
                     </div>
                   </div>
                 </div>
@@ -477,19 +451,11 @@ Notice: ${handoverCard.instructions}
                       title="Change admin email ID or password"
                     >
                       <KeyRound className="w-3.5 h-3.5 text-amber-700" />
-                      <span>Change Admin Creds</span>
+                      <span>Reset admin access</span>
                     </button>
                   </div>
 
-                  <div className="flex items-center gap-1">
-                    <button
-                      onClick={() => viewDepartmentHandoverSlip(dept)}
-                      className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-200/60 rounded-md transition-colors cursor-pointer"
-                      title="View & copy credential handover slip"
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+
                 </div>
               </div>
             );
@@ -541,7 +507,7 @@ Notice: ${handoverCard.instructions}
                   <input
                     type="text"
                     required
-                    value={provisionForm.name}
+                    aria-label="Department name" value={provisionForm.name}
                     onChange={(e) => setProvisionForm({ ...provisionForm, name: e.target.value })}
                     placeholder="e.g. Artificial Intelligence & Data Science"
                     className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#7B1113]"
@@ -555,9 +521,9 @@ Notice: ${handoverCard.instructions}
                     type="text"
                     required
                     maxLength={8}
-                    value={provisionForm.code}
+                    aria-label="Department code" value={provisionForm.code}
                     onChange={(e) => handleCodeChange(e.target.value)}
-                    placeholder="e.g. AIDS"
+                    placeholder="e.g. ISE"
                     className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 font-mono uppercase focus:outline-none focus:ring-2 focus:ring-[#7B1113]"
                   />
                 </div>
@@ -570,7 +536,7 @@ Notice: ${handoverCard.instructions}
                 <input
                   type="text"
                   required
-                  value={provisionForm.adminName}
+                  aria-label="Administrator name" value={provisionForm.adminName}
                   onChange={(e) => setProvisionForm({ ...provisionForm, adminName: e.target.value })}
                   placeholder="e.g. Prof. Ramesh Kumar"
                   className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#7B1113]"
@@ -585,24 +551,13 @@ Notice: ${handoverCard.instructions}
                   <input
                     type="email"
                     required
-                    value={provisionForm.adminEmail}
+                    aria-label="Administrator email" value={provisionForm.adminEmail}
                     onChange={(e) => setProvisionForm({ ...provisionForm, adminEmail: e.target.value })}
                     placeholder="aids.admin@mitmysore.in"
                     className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 font-mono focus:outline-none focus:ring-2 focus:ring-[#7B1113]"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Initial Portal Password *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={provisionForm.adminPassword}
-                    onChange={(e) => setProvisionForm({ ...provisionForm, adminPassword: e.target.value })}
-                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 font-mono focus:outline-none focus:ring-2 focus:ring-[#7B1113]"
-                  />
-                </div>
+                <p className="text-xs leading-5 text-slate-600">A new temporary password will appear once. Share it privately with the administrator.</p>
               </div>
 
               <div>
@@ -611,7 +566,7 @@ Notice: ${handoverCard.instructions}
                 </label>
                 <input
                   type="tel"
-                  value={provisionForm.adminPhone}
+                  aria-label="Administrator phone" value={provisionForm.adminPhone}
                   onChange={(e) => setProvisionForm({ ...provisionForm, adminPhone: e.target.value })}
                   placeholder="e.g. 9845012345"
                   className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 font-mono focus:outline-none focus:ring-2 focus:ring-[#7B1113]"
@@ -631,7 +586,7 @@ Notice: ${handoverCard.instructions}
                   disabled={isSubmitting}
                   className="px-4 py-2 text-xs font-bold text-white bg-[#7B1113] hover:bg-[#600d0f] rounded-xl shadow-md transition-all cursor-pointer disabled:opacity-50"
                 >
-                  {isSubmitting ? 'Provisioning...' : 'Provision Department & Generate Slip'}
+                  {isSubmitting ? 'Provisioning...' : 'Create department'}
                 </button>
               </div>
             </form>
@@ -652,7 +607,7 @@ Notice: ${handoverCard.instructions}
                 </div>
                 <div>
                   <h2 className="text-sm font-bold text-slate-900">
-                    Modify Department Options
+                    Edit department
                   </h2>
                   <p className="text-[11px] text-slate-500">
                     Edit name, shortcut / code, and branch status
@@ -682,7 +637,7 @@ Notice: ${handoverCard.instructions}
                 <input
                   type="text"
                   required
-                  value={editForm.name}
+                  aria-label="Department name" value={editForm.name}
                   onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
                   className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#7B1113]"
                 />
@@ -690,13 +645,13 @@ Notice: ${handoverCard.instructions}
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Department Shortcut / Code *
+                  Department code *
                 </label>
                 <input
                   type="text"
                   required
                   maxLength={10}
-                  value={editForm.code}
+                  aria-label="Department code" value={editForm.code}
                   onChange={(e) =>
                     setEditForm({
                       ...editForm,
@@ -736,7 +691,7 @@ Notice: ${handoverCard.instructions}
                   disabled={isSubmitting}
                   className="px-4 py-2 text-xs font-bold text-white bg-[#7B1113] hover:bg-[#600d0f] rounded-xl shadow-md transition-all cursor-pointer disabled:opacity-50"
                 >
-                  {isSubmitting ? 'Saving...' : 'Save Department Options'}
+                  {isSubmitting ? 'Saving...' : 'Save changes'}
                 </button>
               </div>
             </form>
@@ -757,7 +712,7 @@ Notice: ${handoverCard.instructions}
                 </div>
                 <div>
                   <h2 className="text-sm font-bold text-slate-900">
-                    Change Department Admin Credentials
+                    Reset department access
                   </h2>
                   <p className="text-[11px] text-slate-500">
                     {targetDeptForCreds.name} ({targetDeptForCreds.code}) Portal Administrator
@@ -791,7 +746,7 @@ Notice: ${handoverCard.instructions}
                   <input
                     type="text"
                     required
-                    value={deptAdminCredForm.adminName}
+                    aria-label="Administrator name" value={deptAdminCredForm.adminName}
                     onChange={(e) => setDeptAdminCredForm({ ...deptAdminCredForm, adminName: e.target.value })}
                     className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#7B1113]"
                   />
@@ -809,7 +764,7 @@ Notice: ${handoverCard.instructions}
                   <input
                     type="email"
                     required
-                    value={deptAdminCredForm.adminEmail}
+                    aria-label="Administrator email" value={deptAdminCredForm.adminEmail}
                     onChange={(e) => setDeptAdminCredForm({ ...deptAdminCredForm, adminEmail: e.target.value })}
                     className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 font-mono focus:outline-none focus:ring-2 focus:ring-[#7B1113]"
                   />
@@ -822,31 +777,14 @@ Notice: ${handoverCard.instructions}
                 </label>
                 <input
                   type="text"
-                  value={deptAdminCredForm.adminStaffId}
+                  aria-label="Staff ID" value={deptAdminCredForm.adminStaffId}
                   onChange={(e) => setDeptAdminCredForm({ ...deptAdminCredForm, adminStaffId: e.target.value })}
                   placeholder={`MITM-${targetDeptForCreds.code}-ADM`}
                   className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 font-mono focus:outline-none focus:ring-2 focus:ring-[#7B1113]"
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Portal Login Password *
-                </label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                    <Lock className="w-4 h-4" />
-                  </div>
-                  <input
-                    type="text"
-                    required
-                    value={deptAdminCredForm.adminPassword}
-                    onChange={(e) => setDeptAdminCredForm({ ...deptAdminCredForm, adminPassword: e.target.value })}
-                    placeholder="Enter password (min 4 characters)"
-                    className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 font-mono focus:outline-none focus:ring-2 focus:ring-[#7B1113]"
-                  />
-                </div>
-              </div>
+              <p className="text-xs leading-5 text-slate-600">A new temporary password will appear once. Share it privately with the administrator.</p>
 
               <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
                 <button
@@ -861,7 +799,7 @@ Notice: ${handoverCard.instructions}
                   disabled={isSubmitting}
                   className="px-4 py-2 text-xs font-bold text-white bg-[#7B1113] hover:bg-[#600d0f] rounded-xl shadow-md transition-all cursor-pointer disabled:opacity-50"
                 >
-                  {isSubmitting ? 'Updating...' : 'Update Admin Credentials'}
+                  {isSubmitting ? 'Updating...' : 'Reset access'}
                 </button>
               </div>
             </form>
@@ -884,7 +822,7 @@ Notice: ${handoverCard.instructions}
                 </div>
                 <div>
                   <h2 className="text-sm font-bold text-slate-900">
-                    Authorized Credential Handover Slip
+                    Save this temporary password now
                   </h2>
                   <p className="text-[11px] text-slate-500">
                     MIT Mysore Department Administrator
@@ -923,7 +861,7 @@ Notice: ${handoverCard.instructions}
               <div>
                 <span className="text-slate-400 text-[10px] block">PORTAL PASSWORD</span>
                 <span className="font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 select-all">
-                  {handoverCard.temporaryPassword}
+                  <code data-testid="temporary-password" className="select-all break-all">{handoverCard.temporaryPassword}</code>
                 </span>
               </div>
             </div>

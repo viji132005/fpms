@@ -335,7 +335,7 @@ export const TimetableManagement: React.FC = () => {
   const fetchCohortData = async () => {
     try {
       const [studentsRes, committedRes] = await Promise.all([
-        authFetch(`/api/students?departmentId=${encodeURIComponent(activeDeptId)}&status=ACTIVE`).then((r) =>
+        isFaculty ? Promise.resolve([]) : authFetch(`/api/students?departmentId=${encodeURIComponent(activeDeptId)}&status=ACTIVE`).then((r) =>
           r.ok ? r.json() : []
         ),
         authFetch(`/api/timetables/committed-records?departmentId=${encodeURIComponent(activeDeptId)}`).then((r) =>
@@ -581,22 +581,6 @@ export const TimetableManagement: React.FC = () => {
     }
   };
 
-  const handleResetMITMSubjects = async () => {
-    setActionLoading(true);
-    setErrorMsg(null);
-    try {
-      const res = await authFetch('/api/academic-subjects/seed-mitm', { method: 'POST' });
-      if (res.ok) {
-        setSuccessMsg('Academic subjects re-seeded with official MIT Mysore syllabus courses!');
-        fetchSubjects();
-      }
-    } catch (err) {
-      console.warn(err);
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
   // ALLOCATION HANDLERS
   const handleUpdateAllocationFaculty = (
     section: string,
@@ -733,31 +717,6 @@ export const TimetableManagement: React.FC = () => {
     });
   };
 
-  // ONE-CLICK SEED MIT MYSORE 6TH SEM TIMETABLE
-  const handleLoadMITM6thSemTemplate = async () => {
-    setActionLoading(true);
-    setErrorMsg(null);
-    try {
-      const res = await authFetch('/api/timetables/seed-mitm-6th-sem', { method: 'POST' });
-      const data = await res.json();
-      if (!res.ok) {
-        setErrorMsg(data.error || 'Failed to seed 6th sem template.');
-        return;
-      }
-      setSelectedYear(3);
-      setSelectedSemester(6);
-      setNumberOfSections(3);
-      setSuccessMsg('Loaded official MIT Mysore 6th Semester Weekly Academic Timetable for Sections A, B, and C!');
-      fetchSubjects();
-      fetchAllocations();
-      fetchTimetables();
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Network error.');
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
   // VALIDATE ALL SECTIONS
   const handleValidateAllSections = () => {
     const list = sectionList.map((sec) => ({
@@ -841,7 +800,7 @@ export const TimetableManagement: React.FC = () => {
 
       setSuccessMsg(
         publishAll
-          ? `All ${sectionList.length} section timetables officially COMMITTED! Faculty schedules updated and HOD notified.`
+          ? `Published timetables for ${sectionList.length} sections and notified the department.`
           : `Saved ${sectionList.length} section timetable drafts successfully.`
       );
       fetchTimetables();
@@ -1294,14 +1253,7 @@ export const TimetableManagement: React.FC = () => {
                 className="px-3 py-2 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl transition-colors cursor-pointer"
                 title="Clear all academic subjects for this department"
               >
-                Reset MITM Curriculum
-              </button>
-              <button
-                onClick={handleResetMITMSubjects}
-                className="px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
-                title="Load official MIT Mysore syllabus courses"
-              >
-                Load Official Syllabus
+                Clear curriculum
               </button>
               <button
                 onClick={handleOpenAddSubject}
@@ -1905,7 +1857,7 @@ export const TimetableManagement: React.FC = () => {
                   <div className="flex items-center justify-between border-b-2 border-slate-900 pb-4 mb-4">
                     <div className="flex items-center gap-4">
                       <img
-                        src="/assets/aistudio/mit_logo_e728531b.webp"
+                        src="/mit_logo.webp"
                         alt="Maharaja Institute of Technology Mysore Crest"
                         className="w-16 h-16 object-contain shrink-0"
                       />
@@ -2408,7 +2360,7 @@ export const TimetableManagement: React.FC = () => {
                           <div className="flex items-center justify-between border-b-2 border-slate-900 pb-3 mb-3">
                             <div className="flex items-center gap-3">
                               <img
-                                src="/assets/aistudio/mit_logo_e728531b.webp"
+                                src="/mit_logo.webp"
                                 alt="Maharaja Institute of Technology Mysore Crest"
                                 className="w-12 h-12 object-contain shrink-0"
                               />

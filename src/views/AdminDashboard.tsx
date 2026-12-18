@@ -277,9 +277,9 @@ export const AdminDashboard: React.FC = () => {
           <div>
             <div className="flex items-center gap-2">
               <span className="px-2.5 py-0.5 rounded text-[11px] font-bold bg-[#7B1113] text-white">
-                Institutional Admin
+                Department admin
               </span>
-              <span className="text-xs text-slate-500 font-medium">· Dynamic Department Scope</span>
+              <span className="text-xs text-slate-500 font-medium">· {deptInfo.code}</span>
             </div>
             <h1 className="text-xl font-bold text-slate-900 tracking-tight mt-1">
               {deptInfo.name} ({deptInfo.code})
@@ -292,7 +292,7 @@ export const AdminDashboard: React.FC = () => {
           <div className="flex items-center gap-3 flex-wrap">
             <div className="text-right">
               <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-                Operating Department
+                Department
               </p>
               <p className="text-sm font-bold text-slate-800 font-mono">{deptInfo.code}</p>
             </div>
@@ -315,7 +315,7 @@ export const AdminDashboard: React.FC = () => {
             </p>
           </div>
           <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
-            <span>Autonomous & Verified</span>
+            <span>Active department</span>
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
           </div>
         </div>
@@ -336,7 +336,7 @@ export const AdminDashboard: React.FC = () => {
             <p className="text-xs text-slate-500 mt-0.5">Professors & Instructors</p>
           </div>
           <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-[#7B1113] font-medium">
-            <span>Click to inspect faculty</span>
+            <span>View faculty</span>
             <ChevronRight className="w-3.5 h-3.5" />
           </div>
         </button>
@@ -357,7 +357,7 @@ export const AdminDashboard: React.FC = () => {
             <p className="text-xs text-slate-500 mt-0.5">Lab & Technical Personnel</p>
           </div>
           <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-[#7B1113] font-medium">
-            <span>Click to inspect staff</span>
+            <span>View staff</span>
             <ChevronRight className="w-3.5 h-3.5" />
           </div>
         </button>
@@ -389,7 +389,7 @@ export const AdminDashboard: React.FC = () => {
               Student Cohort Distribution & Year-Wise Inspection
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Click on any year card to inspect the complete student roster with serial numbers, parent contacts, and assigned mentors.
+              Select a year to see students, parent contacts and assigned mentors.
             </p>
           </div>
           <span className="text-xs font-semibold text-slate-600 bg-slate-100 px-3 py-1 rounded-full self-start">

@@ -4,7 +4,7 @@ import { authFetch } from '../utils/api.ts';
 import { KeyRound, ShieldCheck, CheckCircle2, AlertCircle, Lock, Mail, Phone, UserCheck } from 'lucide-react';
 
 export const AccountSecurityView: React.FC = () => {
-  const { user, profile, logout } = useAuth();
+  const { user, profile, logout, refreshAuth } = useAuth();
   
   // Contact details state
   const [email, setEmail] = useState(user?.email || '');
@@ -39,6 +39,7 @@ export const AccountSecurityView: React.FC = () => {
       if (!res.ok) {
         setContactMessage({ type: 'error', text: data.error || 'Failed to update contact info.' });
       } else {
+        await refreshAuth();
         setContactMessage({ type: 'success', text: 'Email & phone credentials updated successfully.' });
       }
     } catch (err: any) {
@@ -57,8 +58,8 @@ export const AccountSecurityView: React.FC = () => {
       return;
     }
 
-    if (newPassword.length < 6) {
-      setPasswordMessage({ type: 'error', text: 'Password must be at least 6 characters long.' });
+    if (newPassword.length < 12) {
+      setPasswordMessage({ type: 'error', text: 'Password must be at least 12 characters long.' });
       return;
     }
 
@@ -74,6 +75,7 @@ export const AccountSecurityView: React.FC = () => {
         setPasswordMessage({ type: 'error', text: data.error || 'Failed to update password.' });
       } else {
         setPasswordMessage({ type: 'success', text: 'Your password was updated successfully.' });
+        await refreshAuth();
         setCurrentPassword('');
         setNewPassword('');
         setConfirmPassword('');
@@ -87,6 +89,13 @@ export const AccountSecurityView: React.FC = () => {
 
   return (
     <div className="space-y-6 max-w-2xl">
+      {user?.mustChangePassword ? (
+        <section className="p-5 rounded-xl bg-slate-900 text-white space-y-3">
+          <h1 className="text-xl font-semibold">Choose your password</h1>
+          <p>Enter the temporary password for {user.email}, then choose a new password of at least 12 characters.</p>
+          <button onClick={logout} className="underline">Sign out</button>
+        </section>
+      ) : <>
       {/* Header */}
       <div className="pb-4 border-b border-slate-200">
         <h1 className="text-xl font-bold text-slate-900 tracking-tight">
@@ -183,6 +192,7 @@ export const AccountSecurityView: React.FC = () => {
         </form>
       </div>
 
+      </>}
       {/* SECTION 2: Password Change Form */}
       <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
         <h2 className="text-xs font-bold text-slate-900 flex items-center gap-2">
@@ -213,6 +223,7 @@ export const AccountSecurityView: React.FC = () => {
             <input
               type="password"
               required
+              aria-label="Current password" autoComplete="current-password" maxLength={128}
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
               placeholder="Enter current password"
@@ -221,10 +232,11 @@ export const AccountSecurityView: React.FC = () => {
           </div>
 
           <div>
-            <label className="block font-semibold text-slate-700 mb-1">New Password (Min. 6 chars)</label>
+            <label className="block font-semibold text-slate-700 mb-1">New Password (Min. 12 chars)</label>
             <input
               type="password"
               required
+              aria-label="New password" autoComplete="new-password" maxLength={128}
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               placeholder="Enter new strong password"
@@ -237,6 +249,7 @@ export const AccountSecurityView: React.FC = () => {
             <input
               type="password"
               required
+              aria-label="Confirm password" autoComplete="new-password" maxLength={128}
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder="Re-enter new password"

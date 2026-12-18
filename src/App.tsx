@@ -4,30 +4,31 @@ import { Navbar } from './components/Navbar.tsx';
 import { Sidebar } from './components/Sidebar.tsx';
 import { LandingPage } from './views/LandingPage.tsx';
 import { LoginPage } from './views/LoginPage.tsx';
-import { AdminDashboard } from './views/AdminDashboard.tsx';
-import { FacultyDashboard } from './views/FacultyDashboard.tsx';
-import { StaffManagement } from './views/StaffManagement.tsx';
-import { DepartmentManagement } from './views/DepartmentManagement.tsx';
-import { StudentManagement } from './views/StudentManagement.tsx';
-import { MentorAllocationView } from './views/MentorAllocationView.tsx';
-import { TimetableManagement } from './views/TimetableManagement.tsx';
-import { FacultyPortfolioView } from './views/FacultyPortfolioView.tsx';
-import { DepartmentPortfolioView } from './views/DepartmentPortfolioView.tsx';
-import { MentorStudentsView } from './views/MentorStudentsView.tsx';
-import { AcademicFeedView } from './views/AcademicFeedView.tsx';
-import { NotificationsView } from './views/NotificationsView.tsx';
-import { InstitutionSettingsView } from './views/InstitutionSettingsView.tsx';
-import { AuditLogsView } from './views/AuditLogsView.tsx';
-import { AccountSecurityView } from './views/AccountSecurityView.tsx';
-import { FacultyProfileView } from './views/FacultyProfileView.tsx';
-import { MasterAdminPortal } from './views/MasterAdminPortal.tsx';
-import { MasterAdminSecurityView } from './views/MasterAdminSecurityView.tsx';
-import { MasterAdminAcademicYearView } from './views/MasterAdminAcademicYearView.tsx';
-import { StudentSectionAllocationView } from './views/StudentSectionAllocationView.tsx';
+const AdminDashboard = React.lazy(() => import('./views/AdminDashboard.tsx').then(module => ({ default: module.AdminDashboard })));
+const FacultyDashboard = React.lazy(() => import('./views/FacultyDashboard.tsx').then(module => ({ default: module.FacultyDashboard })));
+const StaffManagement = React.lazy(() => import('./views/StaffManagement.tsx').then(module => ({ default: module.StaffManagement })));
+const DepartmentManagement = React.lazy(() => import('./views/DepartmentManagement.tsx').then(module => ({ default: module.DepartmentManagement })));
+const StudentManagement = React.lazy(() => import('./views/StudentManagement.tsx').then(module => ({ default: module.StudentManagement })));
+const MentorAllocationView = React.lazy(() => import('./views/MentorAllocationView.tsx').then(module => ({ default: module.MentorAllocationView })));
+const TimetableManagement = React.lazy(() => import('./views/TimetableManagement.tsx').then(module => ({ default: module.TimetableManagement })));
+const FacultyPortfolioView = React.lazy(() => import('./views/FacultyPortfolioView.tsx').then(module => ({ default: module.FacultyPortfolioView })));
+const MentorStudentsView = React.lazy(() => import('./views/MentorStudentsView.tsx').then(module => ({ default: module.MentorStudentsView })));
+const AcademicFeedView = React.lazy(() => import('./views/AcademicFeedView.tsx').then(module => ({ default: module.AcademicFeedView })));
+const NotificationsView = React.lazy(() => import('./views/NotificationsView.tsx').then(module => ({ default: module.NotificationsView })));
+const InstitutionSettingsView = React.lazy(() => import('./views/InstitutionSettingsView.tsx').then(module => ({ default: module.InstitutionSettingsView })));
+const AuditLogsView = React.lazy(() => import('./views/AuditLogsView.tsx').then(module => ({ default: module.AuditLogsView })));
+const AccountSecurityView = React.lazy(() => import('./views/AccountSecurityView.tsx').then(module => ({ default: module.AccountSecurityView })));
+const FacultyProfileView = React.lazy(() => import('./views/FacultyProfileView.tsx').then(module => ({ default: module.FacultyProfileView })));
+const MasterAdminAcademicYearView = React.lazy(() => import('./views/MasterAdminAcademicYearView.tsx').then(module => ({ default: module.MasterAdminAcademicYearView })));
+const StudentSectionAllocationView = React.lazy(() => import('./views/StudentSectionAllocationView.tsx').then(module => ({ default: module.StudentSectionAllocationView })));
 
 function MainApp() {
   const { user, profile, activeTab, isLoading, isMasterAdmin } = useAuth();
-  const [showLogin, setShowLogin] = useState<boolean>(false);
+  React.useEffect(() => {
+    window.scrollTo(0, 0);
+    document.title = user ? 'FPMS · ' + activeTab.replaceAll('-', ' ') : 'FPMS | MIT Mysore';
+  }, [activeTab, user]);
+  const [showLogin, setShowLogin] = useState<boolean>(window.location.pathname === '/login');
 
   if (isLoading) {
     return (
@@ -50,6 +51,12 @@ function MainApp() {
     );
   }
 
+  if (user.mustChangePassword) {
+    return <main className="mx-auto max-w-xl p-5">
+      <AccountSecurityView />
+    </main>;
+  }
+
   // Master Admin Dedicated Portal Flow
   if (isMasterAdmin) {
     const renderMasterAdminContent = () => {
@@ -58,7 +65,13 @@ function MainApp() {
           return <MasterAdminAcademicYearView />;
         case 'security':
         case 'account-security':
-          return <MasterAdminSecurityView />;
+          return <AccountSecurityView />;
+        case 'notifications':
+          return <NotificationsView />;
+        case 'audit-logs':
+          return <AuditLogsView />;
+        case 'settings':
+          return <InstitutionSettingsView />;
         case 'departments':
         case 'master-departments':
         default:
@@ -69,9 +82,9 @@ function MainApp() {
     return (
       <div className="min-h-screen flex flex-col bg-slate-100 font-sans antialiased text-slate-900">
         <Navbar />
-        <div className="flex-1 flex overflow-hidden">
+        <div className="flex-1 flex flex-col lg:flex-row min-w-0">
           <Sidebar />
-          <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+          <main className="flex-1 min-w-0 overflow-x-auto p-4 sm:p-6 lg:p-8">
             <div className="max-w-7xl mx-auto">{renderMasterAdminContent()}</div>
           </main>
         </div>
@@ -86,8 +99,6 @@ function MainApp() {
         return user.role === 'FACULTY' || user.role === 'NON_TEACHING' ? <FacultyDashboard /> : <AdminDashboard />;
       case 'staff':
         return <StaffManagement />;
-      case 'departments':
-        return <DepartmentManagement />;
       case 'students':
         return <StudentManagement />;
       case 'section-allocation':
@@ -109,8 +120,6 @@ function MainApp() {
         return <AcademicFeedView />;
       case 'notifications':
         return <NotificationsView />;
-      case 'settings':
-        return <InstitutionSettingsView />;
       case 'audit-logs':
         return <AuditLogsView />;
       case 'security':
@@ -125,9 +134,9 @@ function MainApp() {
   return (
     <div className="min-h-screen flex flex-col bg-slate-100 font-sans antialiased text-slate-900">
       <Navbar />
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 flex flex-col lg:flex-row min-w-0">
         <Sidebar />
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+        <main className="flex-1 min-w-0 overflow-x-auto p-4 sm:p-6 lg:p-8">
           <div className="max-w-7xl mx-auto">{renderContent()}</div>
         </main>
       </div>
@@ -138,7 +147,9 @@ function MainApp() {
 export default function App() {
   return (
     <AuthProvider>
-      <MainApp />
+      <React.Suspense fallback={<p className="p-8 text-center text-slate-600" role="status">Loading page…</p>}>
+        <MainApp />
+      </React.Suspense>
     </AuthProvider>
   );
 }

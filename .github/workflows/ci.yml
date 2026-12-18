@@ -1,0 +1,48 @@
+name: FPMS quality checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: npm run integration
+      - run: npm run browser
+      - name: Build and smoke test the production container
+        run: |
+          docker build -t fpms-pilot .
+          export FPMS_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+          docker volume create fpms-test
+          trap 'docker rm -f fpms >/dev/null 2>&1 || true; docker volume rm fpms-test >/dev/null' EXIT
+          start_portal() {
+            docker run --name fpms -d -p 127.0.0.1:3100:3000 -v fpms-test:/var/lib/fpms \
+              -e FPMS_ORIGIN=https://example.test "$@" fpms-pilot
+            for attempt in {1..30}; do
+              sleep 1
+              if curl -fsS --max-time 3 http://127.0.0.1:3100/api/health | grep -q '"healthy"'; then
+                echo "Portal ready on attempt $attempt"
+                return 0
+              fi
+              if [ "$(docker inspect --format '{{.State.Running}}' fpms)" != true ]; then break; fi
+            done
+            docker logs fpms
+            return 1
+          }
+          start_portal -e FPMS_ADMIN_EMAIL=demo@example.test -e FPMS_ADMIN_PASSWORD
+          docker rm -f fpms
+          unset FPMS_ADMIN_PASSWORD
+          start_portal

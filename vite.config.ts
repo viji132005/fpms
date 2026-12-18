@@ -9,6 +9,7 @@ const __dirname = path.dirname(__filename);
 
 export default defineConfig(() => {
   return {
+    publicDir: false as const,
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
@@ -16,6 +17,7 @@ export default defineConfig(() => {
       },
     },
     server: {
+      fs: { deny: ['.env', '.env.*', '**/.git/**', '**/data/**', '**/public/**', '**/.aistudio/**', '**/src/server/**'] },
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

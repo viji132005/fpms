@@ -1,0 +1,14 @@
+**
+!package.json
+!package-lock.json
+!index.html
+!vite.config.ts
+!tsconfig.json
+!server.ts
+!src/
+!src/**
+src/**/*.test.ts
+!public/
+public/**
+!public/mit_logo.webp
+!Dockerfile

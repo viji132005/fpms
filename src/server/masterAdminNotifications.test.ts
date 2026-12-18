@@ -1,14 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-// Pure logic tests for Master Admin authorization and Circular recipient mapping
-
-function isAuthorizedMasterAdmin(email: string, userRole?: string): boolean {
-  const normalized = String(email || '').trim().toLowerCase();
-  const allowedEmails = ['masteradmin@gmail.com', '4mh23is119@gmail.com', 'admin@mitmysore.in'];
-  return allowedEmails.includes(normalized) || userRole === 'ADMIN';
-}
-
 function filterRecipientsForCircular(
   users: Array<{ id: string; role: string; departmentId: string | null; status: string }>,
   author: { id: string; role: string; departmentId: string | null },
@@ -50,15 +42,6 @@ function batchDeleteNotifications(
       )
   );
 }
-
-test('isAuthorizedMasterAdmin verifies 4MH23IS119@gmail.com and masteradmin@gmail.com', () => {
-  assert.equal(isAuthorizedMasterAdmin('4MH23IS119@gmail.com'), true);
-  assert.equal(isAuthorizedMasterAdmin('4mh23is119@gmail.com'), true);
-  assert.equal(isAuthorizedMasterAdmin('masteradmin@gmail.com'), true);
-  assert.equal(isAuthorizedMasterAdmin('admin@mitmysore.in'), true);
-  assert.equal(isAuthorizedMasterAdmin('random@gmail.com', 'FACULTY'), false);
-  assert.equal(isAuthorizedMasterAdmin('random@mitmysore.in', 'ADMIN'), true);
-});
 
 test('filterRecipientsForCircular includes sender even when targeting FACULTY only', () => {
   const mockUsers = [
