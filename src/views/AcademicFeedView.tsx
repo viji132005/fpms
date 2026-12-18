@@ -34,7 +34,7 @@ export const AcademicFeedView: React.FC = () => {
     category: 'ACADEMIC_EVENT',
     customCategory: '',
     eventDate: '',
-    visibility: 'PUBLIC' as 'PUBLIC' | 'INSTITUTION' | 'PRIVATE',
+    visibility: 'INSTITUTION' as 'PUBLIC' | 'INSTITUTION' | 'PRIVATE',
     mediaUrls: [] as string[],
     durationMode: 'PERMANENT' as 'PERMANENT' | 'DAYS' | 'CUSTOM',
     durationDays: 0,
@@ -57,7 +57,7 @@ export const AcademicFeedView: React.FC = () => {
     category: 'ACADEMIC_EVENT',
     customCategory: '',
     eventDate: new Date().toISOString().split('T')[0],
-    visibility: 'PUBLIC' as 'PUBLIC' | 'INSTITUTION' | 'PRIVATE',
+    visibility: 'INSTITUTION' as 'PUBLIC' | 'INSTITUTION' | 'PRIVATE',
     mediaUrls: [] as string[],
     durationMode: 'PERMANENT' as 'PERMANENT' | 'DAYS' | 'CUSTOM',
     durationDays: 0, // 0 = Always Active
@@ -167,7 +167,7 @@ export const AcademicFeedView: React.FC = () => {
       category: isCustomCat ? 'OTHER' : post.category,
       customCategory: isCustomCat ? post.category : '',
       eventDate: post.eventDate,
-      visibility: 'PUBLIC',
+      visibility: post.visibility || 'INSTITUTION',
       mediaUrls: images,
       durationMode: durMode,
       durationDays: (post as any).durationDays || 0,
@@ -206,7 +206,7 @@ export const AcademicFeedView: React.FC = () => {
         body: JSON.stringify({
           ...postForm,
           category: finalCategory,
-          visibility: 'PUBLIC', // All posts default to public gallery
+          visibility: postForm.visibility,
           durationDays: payloadDuration,
           expiresAt: payloadExpiresAt,
         }),
@@ -219,14 +219,14 @@ export const AcademicFeedView: React.FC = () => {
           category: 'ACADEMIC_EVENT',
           customCategory: '',
           eventDate: new Date().toISOString().split('T')[0],
-          visibility: 'PUBLIC',
+          visibility: 'INSTITUTION',
           mediaUrls: [],
           durationMode: 'PERMANENT',
           durationDays: 0,
           customExpireDate: '',
           isPinned: false,
         });
-        setStatusMessage('Post published successfully to the public showcase gallery!');
+        setStatusMessage('Post published.');
         fetchPosts();
       } else {
         const err = await res.json();
@@ -270,7 +270,7 @@ export const AcademicFeedView: React.FC = () => {
         body: JSON.stringify({
           ...editForm,
           category: finalCategory,
-          visibility: 'PUBLIC',
+          visibility: editForm.visibility,
           durationDays: payloadDuration,
           expiresAt: payloadExpiresAt,
         }),
@@ -549,6 +549,12 @@ export const AcademicFeedView: React.FC = () => {
             </div>
 
             <form onSubmit={handleCreatePost} className="space-y-3.5 text-xs">
+              {user?.role === 'ADMIN' || user?.role === 'HOD' ?
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox"
+                  checked={postForm.visibility === 'PUBLIC'}
+                  onChange={e => setPostForm({ ...postForm, visibility: e.target.checked ? 'PUBLIC' : 'INSTITUTION' })}/>
+                  Also show this post on the public home page</label>
+                : <p>Only members of your department can see this post.</p>}
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Post Title</label>
                 <input
@@ -778,6 +784,12 @@ export const AcademicFeedView: React.FC = () => {
             </div>
 
             <form onSubmit={handleUpdatePost} className="space-y-3.5 text-xs">
+              {user?.role === 'ADMIN' || user?.role === 'HOD' ?
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox"
+                  checked={editForm.visibility === 'PUBLIC'}
+                  onChange={e => setEditForm({ ...editForm, visibility: e.target.checked ? 'PUBLIC' : 'INSTITUTION' })}/>
+                  Also show this post on the public home page</label>
+                : <p>Only members of your department can see this post.</p>}
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Post Title</label>
                 <input

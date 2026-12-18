@@ -34,6 +34,9 @@ export const Sidebar: React.FC = () => {
   if (isMasterAdmin) {
     items = [
       { id: 'departments', label: 'Department Portals', icon: <Building2 className="w-4 h-4 text-amber-400" /> },
+      { id: 'notifications', label: 'Notifications & Circulars', icon: <Bell className="w-4 h-4" />, badge: unreadCount },
+      { id: 'audit-logs', label: 'Audit Logs', icon: <ShieldCheck className="w-4 h-4" /> },
+      { id: 'settings', label: 'Institution Settings', icon: <Building2 className="w-4 h-4" /> },
       { id: 'academic-year', label: 'Academic Year Settings', icon: <CalendarDays className="w-4 h-4 text-amber-400" /> },
       { id: 'security', label: 'Change Email & Password', icon: <KeyRound className="w-4 h-4 text-amber-400" /> },
     ];
@@ -86,8 +89,15 @@ export const Sidebar: React.FC = () => {
     ];
   }
 
-  return (
-    <aside className="w-64 shrink-0 bg-slate-900 text-slate-300 min-h-[calc(100vh-4rem)] p-4 flex flex-col justify-between">
+  const current = isMasterAdmin && ['dashboard','master-departments'].includes(activeTab) ? 'departments' : activeTab;
+  return (<>
+    <nav aria-label="Portal" className="lg:hidden bg-slate-900 px-4 py-3 text-white">
+      <select aria-label="Go to page" value={current} onChange={e => setActiveTab(e.target.value)}
+        className="block w-full bg-slate-800 px-3 py-2 border border-slate-600 rounded-lg font-medium">
+        {items.map(item => <option key={item.id} value={item.id}>{item.label}{item.badge ? ' (' + item.badge + ')' : ''}</option>)}
+      </select>
+    </nav>
+    <aside className="w-64 shrink-0 bg-slate-900 text-slate-300 min-h-[calc(100vh-4rem)] p-4 hidden lg:flex flex-col justify-between">
       <div className="space-y-1">
         <div className="px-3 py-2 text-[11px] font-semibold text-slate-400 uppercase tracking-wider flex items-center justify-between">
           <span className="flex items-center gap-1.5">
@@ -99,9 +109,10 @@ export const Sidebar: React.FC = () => {
           </span>
         </div>
         {items.map((item) => {
-          const isActive = activeTab === item.id;
+          const isActive = current === item.id;
           return (
             <button
+              aria-current={isActive ? "page" : undefined}
               key={item.id}
               onClick={() => setActiveTab(item.id)}
               className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
@@ -135,6 +146,6 @@ export const Sidebar: React.FC = () => {
         <p className="font-semibold text-slate-400">Maharaja Institute of Technology Mysore</p>
         <p>Institutional FPMS Platform</p>
       </div>
-    </aside>
+    </aside></>
   );
 };

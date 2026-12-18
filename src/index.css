@@ -16,3 +16,21 @@
 .animate-marquee:hover {
   animation-play-state: paused;
 }
+
+:focus-visible {
+  outline: 3px solid #0284c7;
+  outline-offset: 3px;
+}
+button:enabled { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+@media (max-width: 640px) {
+  input:not([type="checkbox"],[type="radio"]), textarea, select { font-size: 16px; }
+  main :where(h1,h2,h3,p,code) { overflow-wrap: anywhere; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

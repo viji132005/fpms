@@ -144,7 +144,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onSignInClick }) => {
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-sans">
       {/* Hero Section */}
-      <section className="relative overflow-hidden bg-gradient-to-b from-slate-950 via-slate-900 to-[#120305] text-white py-20 px-4 sm:px-6 lg:px-8 border-b border-rose-950/40">
+      <section className="relative overflow-hidden bg-gradient-to-b from-slate-950 via-slate-900 to-[#120305] text-white py-12 sm:py-16 px-4 sm:px-6 lg:px-8 border-b border-rose-950/40">
         <div className="absolute inset-0 opacity-10 bg-[radial-gradient(#D4AF37_1px,transparent_1px)] [background-size:20px_20px] pointer-events-none" />
 
         <div className="max-w-6xl mx-auto relative z-10 flex flex-col items-center text-center">
@@ -156,7 +156,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onSignInClick }) => {
             <span>Approved by AICTE, New Delhi</span>
           </div>
 
-          <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-white max-w-4xl leading-tight drop-shadow-lg">
+          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-white max-w-5xl leading-tight drop-shadow-lg">
             Maharaja Institute of Technology, Mysore
           </h1>
 
@@ -165,8 +165,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onSignInClick }) => {
           </p>
 
           <p className="mt-3 text-sm text-slate-300 max-w-2xl leading-relaxed">
-            Institutional digital governance platform engineered for comprehensive faculty academic portfolios,
-            automated mentor allocations, student promotions, departmental workflows, and accreditation-ready appraisal reports.
+            Manage portfolios, plan classes, assign mentors and follow department updates in one place.
           </p>
 
           <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
@@ -174,20 +173,20 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onSignInClick }) => {
               onClick={onSignInClick}
               className="px-6 py-3 text-sm font-semibold text-white bg-[#7B1113] hover:bg-[#600d0f] rounded-xl shadow-lg shadow-rose-950/50 flex items-center gap-2 transition-all transform hover:-translate-y-0.5 hover:shadow-rose-900/40 cursor-pointer"
             >
-              <span>Access Institutional Portal</span>
+              <span>Open faculty portal</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
         </div>
       </section>
 
-      {/* Dynamic Live Photo Gallery Showcase */}
+      {galleryItems.length > 0 && (
       <section className="py-12 bg-slate-950 text-white border-b border-slate-900 relative">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between gap-4 mb-6">
             <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white flex items-center gap-2.5">
               <ImageIcon className="w-5 h-5 text-amber-400" />
-              <span>Campus Activity & Academic Event Showcase</span>
+              <span>Campus gallery</span>
             </h2>
             {galleryItems.length > 0 && (
               <span className="text-xs font-mono text-slate-400">
@@ -346,13 +345,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onSignInClick }) => {
         </div>
       </section>
 
-      {/* Public Institutional Feed & Cards Grid */}
+      )}
       <section className="py-14 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 w-full flex-1">
         <div className="flex items-center justify-between mb-8 pb-4 border-b border-slate-200">
           <div>
             <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
               <Rss className="w-5 h-5 text-[#7B1113]" />
-              <span>Campus Announcements & Academic Feed</span>
+              <span>Campus announcements</span>
             </h2>
             <p className="text-xs text-slate-500 mt-1">
               Approved research achievements, conferences, and institutional notices from MIT Mysore.
@@ -364,7 +363,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onSignInClick }) => {
           <div className="text-center py-12 text-xs text-slate-400">Loading campus announcements...</div>
         ) : publicPosts.length === 0 ? (
           <div className="text-center py-12 text-xs text-slate-500">
-            No public announcements currently active.
+            No announcements today. Sign in to check department circulars.
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">

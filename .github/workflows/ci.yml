@@ -2,20 +2,30 @@ name: FPMS quality checks
 on:
   push:
   pull_request:
+permissions:
+  contents: read
 jobs:
   quality:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
         with:
-          node-version: '22'
-      - name: Install dependencies
-        run: npm install --no-audit --no-fund
-      - name: TypeScript check
-        run: npm run lint
-      - name: Unit tests
-        run: npm run test
-      - name: Frontend build
-        run: npm run build
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: npm run integration
+      - run: npm run browser
+      - name: Build and smoke test the production container
+        run: |
+          docker build -t fpms-pilot .
+          export FPMS_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+          docker run --name fpms -d -p 127.0.0.1:3100:3000 -e FPMS_ADMIN_EMAIL=demo@example.test -e FPMS_ADMIN_PASSWORD -e FPMS_ORIGIN=https://example.test fpms-pilot
+          curl --retry 10 --retry-delay 2 --retry-connrefused --fail http://127.0.0.1:3100/api/health
+          docker rm -f fpms

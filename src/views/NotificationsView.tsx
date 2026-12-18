@@ -296,7 +296,7 @@ export const NotificationsView: React.FC = () => {
           message: circularForm.message.trim(),
           attachmentUrl: circularForm.attachmentUrl || undefined,
           attachmentName: circularForm.attachmentName || undefined,
-          targetAudience: circularForm.targetAudience,
+          targetAudience: isMasterAdmin ? 'COLLEGE_WIDE' : 'DEPARTMENT_STAFF',
           durationDays: finalDurationDays,
           validUntil: finalValidUntil,
         }),
@@ -376,7 +376,7 @@ export const NotificationsView: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2 self-start flex-wrap">
-          {(isMasterAdmin || user?.role === 'ADMIN' || user?.role === 'HOD' || user?.role === 'NON_TEACHING' || user?.role === 'FACULTY') && (
+          {(isMasterAdmin || user?.role === 'ADMIN' || user?.role === 'HOD') && (
             <button
               onClick={() => setShowCirculateModal(true)}
               className="px-3.5 py-2 text-xs font-semibold text-white bg-[#7B1113] hover:bg-[#600d0f] rounded-lg shadow-sm flex items-center gap-1.5 transition-colors cursor-pointer"
@@ -750,22 +750,8 @@ export const NotificationsView: React.FC = () => {
                   <label className="block font-bold text-slate-800 mb-1">
                     Target Audience
                   </label>
-                  <select
-                    value={circularForm.targetAudience}
-                    onChange={(e) =>
-                      setCircularForm({
-                        ...circularForm,
-                        targetAudience: e.target.value as 'DEPARTMENT_STAFF' | 'COLLEGE_WIDE',
-                      })
-                    }
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#7B1113] text-xs bg-white cursor-pointer font-medium"
-                  >
-                    <option value="DEPARTMENT_STAFF">
-                      1. Department Staff Only ({deptName || deptCode})
-                    </option>
-                    <option value="COLLEGE_WIDE">
-                      2. Throughout the College (All Departments & Staff)
-                    </option>
+                  <select disabled className="w-full p-3 rounded-lg bg-slate-100">
+                    <option>{isMasterAdmin ? 'All departments' : 'My department only'}</option>
                   </select>
                 </div>
 

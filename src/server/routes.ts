@@ -49,11 +49,8 @@ import {
   type FacultyAssignment,
   type TimetableSlot,
 } from '../utils/timetableValidation.ts';
-import {
-  getInitialAcademicSubjects,
-  getInitialSubjectAllocations,
-  getInitial6thSemTimetables,
-} from './seedTimetableData.ts';
+import { authMiddleware, issue, login, logout, me, revoke, sessionUser, type AuthenticatedRequest } from './auth.ts';
+import { hashPassword, temporaryPassword, validPassword, validEmail, verifyPassword } from './password.ts';
 import { validateCrossSectionClashes, getOrdinalSemester } from '../utils/timetableMultiSection.ts';
 
 export const apiRouter = express.Router();
@@ -108,39 +105,6 @@ function dispatchNotification(
   db.save();
 }
 
-// Authentication Middleware
-export interface AuthenticatedRequest extends Request {
-  user?: User;
-}
-
-export function authMiddleware(
-  req: AuthenticatedRequest,
-  res: Response,
-  next: NextFunction
-) {
-  // Support both cookie and Authorization header Bearer token / userId
-  const sessionToken =
-    req.cookies?.fpms_session ||
-    (req.headers.authorization?.startsWith('Bearer ')
-      ? req.headers.authorization.substring(7)
-      : null);
-
-  if (!sessionToken) {
-    return res.status(401).json({ error: 'Authentication required. Please sign in.' });
-  }
-
-  const user = db.getData().users.find(
-    (u) => u.id === sessionToken || u.email === sessionToken
-  );
-
-  if (!user || user.status !== 'ACTIVE') {
-    return res.status(401).json({ error: 'Invalid or deactivated session. Please sign in again.' });
-  }
-
-  req.user = user;
-  next();
-}
-
 // Role Guard Middleware
 export function requireRole(allowedRoles: ('ADMIN' | 'HOD' | 'FACULTY' | 'NON_TEACHING')[]) {
   return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
@@ -157,271 +121,20 @@ export function requireRole(allowedRoles: ('ADMIN' | 'HOD' | 'FACULTY' | 'NON_TE
 // 1. AUTHENTICATION & PROFILE
 // ==========================================
 
-// In-memory Master Admin OTP verification store
-const masterAdminOtpStore = new Map<string, { code: string; expiresAt: number }>();
-
-apiRouter.post('/auth/master-admin/request-otp', (req: Request, res: Response) => {
-  const { email } = req.body;
-  if (!email) {
-    return res.status(400).json({ error: 'Master Admin email address is required.' });
-  }
-
-  const normalized = String(email).trim().toLowerCase();
-  const allowedMasterEmails = [
-    'masteradmin@gmail.com',
-    '4mh23is119@gmail.com',
-    'admin@mitmysore.in',
-  ];
-
-  // Verify that the requested email is either an authorized master admin email or has ADMIN role in DB
-  const data = db.getData();
-  const dbUser = data.users.find((u) => u.email.toLowerCase() === normalized);
-  const isMasterAdmin =
-    allowedMasterEmails.includes(normalized) || (dbUser && dbUser.role === 'ADMIN');
-
-  if (!isMasterAdmin) {
-    return res.status(403).json({
-      error: `Access denied. "${email}" is not authorized for Master Administrator access. Use masteradmin@gmail.com or 4MH23IS119@gmail.com.`,
-    });
-  }
-
-  // Generate 6-digit verification code
-  const code = Math.floor(100000 + Math.random() * 900000).toString();
-  const expiresAt = Date.now() + 10 * 60 * 1000; // 10 minutes
-
-  masterAdminOtpStore.set(normalized, { code, expiresAt });
-
-  logAudit(
-    { id: dbUser?.id || 'master-system', email: normalized, role: 'ADMIN' },
-    'MASTER_ADMIN_OTP_REQUESTED',
-    'SECURITY',
-    normalized,
-    `Master Admin 6-digit OTP dispatched to ${normalized}.`,
-    req
-  );
-
-  return res.json({
-    success: true,
-    email: normalized,
-    otp: code, // Provided for instant simulation & auto-fill in development environment
-    expiresInSeconds: 600,
-    message: `Official MIT Mysore Master Admin verification code dispatched to ${normalized}.`,
-  });
+apiRouter.use((req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  const json = res.json.bind(res);
+  res.json = (body) => {
+    // Enforce redaction even on endpoints returning a nested user object.
+    const safe = JSON.stringify(body, (key, value) => key === 'passwordHash' ? undefined : value);
+    return json(safe === undefined ? null : JSON.parse(safe));
+  };
+  next();
 });
 
-apiRouter.post('/auth/master-admin/verify-otp', (req: Request, res: Response) => {
-  const { email, otp } = req.body;
-  if (!email || !otp) {
-    return res.status(400).json({ error: 'Master Admin email and 6-digit verification code are required.' });
-  }
-
-  const normalized = String(email).trim().toLowerCase();
-  const normalizedOtp = String(otp).trim();
-  const entry = masterAdminOtpStore.get(normalized);
-
-  // Validate OTP
-  if (!entry || entry.code !== normalizedOtp) {
-    return res.status(400).json({ error: 'Invalid 6-digit verification code. Please check or request a new code.' });
-  }
-
-  if (Date.now() > entry.expiresAt) {
-    masterAdminOtpStore.delete(normalized);
-    return res.status(400).json({ error: 'Verification code has expired. Please request a new code.' });
-  }
-
-  // Clear OTP on successful verification
-  masterAdminOtpStore.delete(normalized);
-
-  // Find or provision Master Admin user
-  const data = db.getData();
-  let user = data.users.find((u) => u.email.toLowerCase() === normalized);
-
-  if (!user) {
-    const newId = `user-master-${Date.now().toString(36)}`;
-    user = {
-      id: newId,
-      email: normalized,
-      passwordHash: 'mitm123',
-      role: 'ADMIN',
-      departmentId: null,
-      status: 'ACTIVE',
-      mustChangePassword: false,
-      createdAt: new Date().toISOString(),
-    };
-    data.users.push(user);
-
-    data.staffProfiles.push({
-      id: `sp-${newId}`,
-      userId: newId,
-      staffId: normalized.includes('4mh') ? 'MITM-MASTER-002' : 'MITM-MASTER-001',
-      fullName: normalized.includes('4mh')
-        ? 'Executive Master Administrator (4MH23IS119)'
-        : 'Master Administrator',
-      phone: '9880011223',
-      designation: 'Chief Executive Master Admin',
-      qualification: 'Ph.D, M.Tech',
-      specialization: 'Institutional Academic Governance & Accreditation',
-      isTeachingFaculty: false,
-      isMentorEligible: false,
-      bio: 'Verified Master Administrator authenticated for institutional governance and department delegation.',
-    });
-    db.save();
-  }
-
-  const staffProfile = data.staffProfiles.find((sp) => sp.userId === user!.id);
-
-  // Set session cookie
-  const isSecure = req.secure || req.headers['x-forwarded-proto'] === 'https';
-  res.cookie('fpms_session', user.id, {
-    httpOnly: true,
-    sameSite: isSecure ? 'none' : 'lax',
-    secure: isSecure,
-    maxAge: 7 * 24 * 60 * 60 * 1000,
-  });
-
-  logAudit(
-    { id: user.id, email: user.email, role: 'ADMIN' },
-    'MASTER_ADMIN_OTP_VERIFIED_LOGIN',
-    'USER',
-    user.id,
-    `Master Admin authenticated via verified email code: ${user.email}`,
-    req
-  );
-
-  return res.json({
-    success: true,
-    token: user.id,
-    isMasterAdmin: true,
-    user: {
-      id: user.id,
-      email: user.email,
-      role: user.role,
-      departmentId: null,
-      status: user.status,
-      mustChangePassword: user.mustChangePassword,
-    },
-    profile: staffProfile,
-    department: null,
-  });
-});
-
-apiRouter.post('/auth/login', (req: Request, res: Response) => {
-  const { email, password } = req.body;
-  if (!email || !password) {
-    return res.status(400).json({ error: 'Institutional email and password are required.' });
-  }
-
-  const normalizedEmail = String(email).trim().toLowerCase();
-  const user = db
-    .getData()
-    .users.find((u) => u.email.toLowerCase() === normalizedEmail);
-
-  if (!user) {
-    return res.status(401).json({ error: 'Invalid institutional credentials.' });
-  }
-
-  if (user.status !== 'ACTIVE') {
-    return res.status(403).json({ error: 'Account is deactivated. Contact the Administrator.' });
-  }
-
-  // Check password
-  if (user.passwordHash !== password) {
-    return res.status(401).json({ error: 'Invalid institutional credentials.' });
-  }
-
-  const staffProfile = db
-    .getData()
-    .staffProfiles.find((sp) => sp.userId === user.id);
-  const department = user.departmentId
-    ? db.getData().departments.find((d) => d.id === user.departmentId)
-    : null;
-
-  // Set session cookie (supports both standard and iframe embedding)
-  const isSecure = req.secure || req.headers['x-forwarded-proto'] === 'https';
-  res.cookie('fpms_session', user.id, {
-    httpOnly: true,
-    sameSite: isSecure ? 'none' : 'lax',
-    secure: isSecure,
-    maxAge: 7 * 24 * 60 * 60 * 1000,
-  });
-
-  logAudit(
-    { id: user.id, email: user.email, role: user.role },
-    'USER_LOGIN',
-    'USER',
-    user.id,
-    `User ${user.email} signed in successfully.`,
-    req
-  );
-
-  return res.json({
-    token: user.id,
-    user: {
-      id: user.id,
-      email: user.email,
-      role: user.role,
-      departmentId: user.departmentId,
-      status: user.status,
-      mustChangePassword: user.mustChangePassword,
-    },
-    profile: staffProfile,
-    department,
-  });
-});
-
-apiRouter.post('/auth/logout', (req: Request, res: Response) => {
-  const isSecure = req.secure || req.headers['x-forwarded-proto'] === 'https';
-  res.clearCookie('fpms_session', {
-    httpOnly: true,
-    sameSite: isSecure ? 'none' : 'lax',
-    secure: isSecure,
-  });
-  return res.json({ success: true, message: 'Signed out successfully.' });
-});
-
-apiRouter.get('/auth/me', (req: AuthenticatedRequest, res: Response) => {
-  const sessionToken =
-    req.cookies?.fpms_session ||
-    (req.headers.authorization?.startsWith('Bearer ')
-      ? req.headers.authorization.substring(7)
-      : null);
-
-  if (!sessionToken) {
-    return res.json({ user: null });
-  }
-
-  const user = db
-    .getData()
-    .users.find((u) => u.id === sessionToken || u.email === sessionToken);
-
-  if (!user || user.status !== 'ACTIVE') {
-    return res.json({ user: null });
-  }
-
-  const data = db.getData();
-  const defaultDept =
-    data.departments.find((d) => d.id === data.institution.defaultDepartmentId) ||
-    data.departments[0];
-  const department = user.departmentId
-    ? data.departments.find((d) => d.id === user.departmentId)
-    : defaultDept;
-  const profile = data.staffProfiles.find((sp) => sp.userId === user.id) || null;
-
-  return res.json({
-    token: user.id,
-    user: {
-      id: user.id,
-      email: user.email,
-      role: user.role,
-      departmentId: user.departmentId || defaultDept?.id || 'dept-ise',
-      status: user.status,
-      mustChangePassword: user.mustChangePassword,
-    },
-    profile,
-    department,
-    institution: data.institution,
-  });
-});
+apiRouter.post('/auth/login', login);
+apiRouter.post('/auth/logout', logout);
+apiRouter.get('/auth/me', authMiddleware, (req: AuthenticatedRequest, res) => res.json(me(req.user!)));
 
 apiRouter.post(
   '/auth/change-password',
@@ -430,15 +143,15 @@ apiRouter.post(
     const { currentPassword, newPassword } = req.body;
     const user = req.user!;
 
-    if (!newPassword || newPassword.length < 6) {
-      return res.status(400).json({ error: 'New password must be at least 6 characters.' });
+    if (!validPassword(newPassword) || currentPassword === newPassword) {
+      return res.status(400).json({ error: 'Choose a different password of 12 to 128 characters.' });
     }
-
-    if (user.passwordHash !== currentPassword) {
+    if (!verifyPassword(currentPassword, user.passwordHash)) {
       return res.status(400).json({ error: 'Current password is incorrect.' });
     }
-
-    user.passwordHash = newPassword;
+    user.passwordHash = hashPassword(newPassword);
+    revoke(user.id);
+    issue(req, res, user.id);
     user.mustChangePassword = false;
     db.save();
 
@@ -463,7 +176,7 @@ apiRouter.post(
     const user = req.user!;
     const data = db.getData();
 
-    if (!email || !email.includes('@')) {
+    if (!validEmail(email)) {
       return res.status(400).json({ error: 'A valid institutional email address is required.' });
     }
 
@@ -477,6 +190,10 @@ apiRouter.post(
     }
 
     user.email = trimmedEmail;
+    if (user.role === 'ADMIN') {
+      const dept = data.departments.find(d => d.id === user.departmentId);
+      if (dept?.savedCredentials) dept.savedCredentials.email = trimmedEmail;
+    }
     const profile = data.staffProfiles.find((sp) => sp.userId === user.id);
     if (profile && trimmedPhone) {
       profile.phone = trimmedPhone;
@@ -502,89 +219,6 @@ apiRouter.post(
   }
 );
 
-apiRouter.post(
-  '/admin/change-credentials',
-  authMiddleware,
-  requireRole(['ADMIN']),
-  (req: AuthenticatedRequest, res: Response) => {
-    const { targetUserId, targetEmail, newEmail, newStaffId, newPassword, newFullName } = req.body;
-    const data = db.getData();
-
-    let targetUser: User | undefined;
-    if (targetUserId) {
-      targetUser = data.users.find((u) => u.id === targetUserId);
-    } else if (targetEmail) {
-      targetUser = data.users.find((u) => u.email.toLowerCase() === targetEmail.trim().toLowerCase());
-    } else {
-      targetUser = req.user!;
-    }
-
-    if (!targetUser) {
-      return res.status(404).json({ error: 'Target user account not found.' });
-    }
-
-    if (newEmail && newEmail.trim().toLowerCase() !== targetUser.email.toLowerCase()) {
-      const trimmedEmail = newEmail.trim().toLowerCase();
-      const existing = data.users.find((u) => u.email.toLowerCase() === trimmedEmail && u.id !== targetUser!.id);
-      if (existing) {
-        return res.status(400).json({ error: `Email ${trimmedEmail} is already taken by another account.` });
-      }
-      targetUser.email = trimmedEmail;
-    }
-
-    if (newPassword && newPassword.trim().length >= 4) {
-      targetUser.passwordHash = newPassword.trim();
-    }
-
-    const profile = data.staffProfiles.find((sp) => sp.userId === targetUser!.id);
-    if (profile) {
-      if (newStaffId && newStaffId.trim()) {
-        profile.staffId = newStaffId.trim();
-      }
-      if (newFullName && newFullName.trim()) {
-        profile.fullName = newFullName.trim();
-      }
-    }
-
-    if (targetUser.departmentId) {
-      const dept = data.departments.find((d) => d.id === targetUser!.departmentId);
-      if (dept) {
-        dept.savedCredentials = {
-          email: targetUser.email,
-          temporaryPassword: targetUser.passwordHash,
-          issuedAt: new Date().toISOString(),
-          role: targetUser.role === 'ADMIN' ? 'Department Admin' : 'Head of Department',
-          staffId: profile?.staffId,
-        };
-      }
-    }
-
-    db.save();
-
-    logAudit(
-      { id: req.user!.id, email: req.user!.email, role: req.user!.role },
-      'ADMIN_CHANGE_USER_CREDENTIALS',
-      'USER',
-      targetUser.id,
-      `Master Admin updated credentials for ${targetUser.email} (staffId: ${profile?.staffId}).`,
-      req
-    );
-
-    return res.json({
-      success: true,
-      message: `Credentials updated successfully for ${targetUser.email}.`,
-      user: {
-        id: targetUser.id,
-        email: targetUser.email,
-        role: targetUser.role,
-        departmentId: targetUser.departmentId,
-      },
-      profile,
-    });
-  }
-);
-
-// ==========================================
 // 2. INSTITUTION & DEPARTMENTS
 // ==========================================
 
@@ -639,7 +273,7 @@ apiRouter.put(
   }
 );
 
-apiRouter.get('/departments', (req: Request, res: Response) => {
+apiRouter.get('/departments', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
   const data = db.getData();
   const departmentsWithDetails = data.departments.map((dept) => {
     const hodUser = dept.hodId ? data.users.find((u) => u.id === dept.hodId) : null;
@@ -663,6 +297,7 @@ apiRouter.get('/departments', (req: Request, res: Response) => {
 
     return {
       ...dept,
+      savedCredentials: req.user!.departmentId === null ? dept.savedCredentials : undefined,
       hod: hodProfile
         ? {
             id: hodProfile.userId,
@@ -684,48 +319,6 @@ apiRouter.get('/departments', (req: Request, res: Response) => {
 });
 
 apiRouter.post(
-  '/departments',
-  authMiddleware,
-  requireRole(['ADMIN']),
-  (req: AuthenticatedRequest, res: Response) => {
-    const { name, code, description } = req.body;
-    if (!name || !code) {
-      return res.status(400).json({ error: 'Department name and unique code are required.' });
-    }
-
-    const data = db.getData();
-    const normalizedCode = code.trim().toUpperCase();
-    if (data.departments.some((d) => d.code === normalizedCode)) {
-      return res.status(400).json({ error: `Department code ${normalizedCode} already exists.` });
-    }
-
-    const newDept: Department = {
-      id: `dept-${normalizedCode.toLowerCase()}`,
-      code: normalizedCode,
-      name: name.trim(),
-      description: description || '',
-      hodId: null,
-      active: true,
-      createdAt: new Date().toISOString(),
-    };
-
-    data.departments.push(newDept);
-    db.save();
-
-    logAudit(
-      { id: req.user!.id, email: req.user!.email, role: req.user!.role },
-      'CREATE_DEPARTMENT',
-      'DEPARTMENT',
-      newDept.id,
-      `Created department ${newDept.name} (${newDept.code}).`,
-      req
-    );
-
-    return res.status(201).json(newDept);
-  }
-);
-
-apiRouter.post(
   '/departments/provision',
   authMiddleware,
   requireRole(['ADMIN']),
@@ -737,12 +330,10 @@ apiRouter.post(
       adminName,
       adminEmail,
       adminPhone,
-      adminPassword,
       adminDesignation,
       hodName,
       hodEmail,
       hodPhone,
-      hodPassword,
       hodDesignation,
     } = req.body;
 
@@ -758,6 +349,9 @@ apiRouter.post(
     const data = db.getData();
     const normalizedCode = code.trim().toUpperCase();
     const normalizedEmail = finalAdminEmail.toLowerCase();
+    if (!/^[A-Z][A-Z0-9-]{1,15}$/.test(normalizedCode) || !validEmail(normalizedEmail) || !name.trim()) {
+      return res.status(400).json({ error: 'Enter a name, a 2–16 character department code and a valid email.' });
+    }
 
     if (data.departments.some((d) => d.code === normalizedCode)) {
       return res.status(400).json({ error: `Department code "${normalizedCode}" already exists.` });
@@ -771,19 +365,18 @@ apiRouter.post(
 
     const deptId = `dept-${normalizedCode.toLowerCase()}`;
     const adminUserId = `user-admin-${normalizedCode.toLowerCase()}-${Date.now().toString(36)}`;
-    const rawPass = adminPassword || hodPassword;
-    const initialPassword = rawPass && rawPass.trim().length >= 4 ? rawPass.trim() : 'mitm123';
+    const initialPassword = temporaryPassword();
     const finalDesignation = (adminDesignation || hodDesignation || 'Associate Professor & Timetable Coordinator').trim();
 
     // STRICT USER REQUIREMENT: Provision individual department admin (ADMIN role), NOT HOD
     const adminUser: User = {
       id: adminUserId,
       email: normalizedEmail,
-      passwordHash: initialPassword,
+      passwordHash: hashPassword(initialPassword),
       role: 'ADMIN',
       departmentId: deptId,
       status: 'ACTIVE',
-      mustChangePassword: false,
+      mustChangePassword: true,
       createdAt: new Date().toISOString(),
     };
 
@@ -813,7 +406,6 @@ apiRouter.post(
       createdAt: new Date().toISOString(),
       savedCredentials: {
         email: normalizedEmail,
-        temporaryPassword: initialPassword,
         issuedAt: new Date().toISOString(),
         role: 'Department Administrator (ADMIN)',
         staffId: `MITM-${normalizedCode}-ADM`,
@@ -822,6 +414,7 @@ apiRouter.post(
     };
 
     data.users.push(adminUser);
+    if (!data.institution.defaultDepartmentId) data.institution.defaultDepartmentId = deptId;
     data.departments.push(newDept);
     db.save();
 
@@ -871,40 +464,19 @@ apiRouter.delete(
     const { id } = req.params;
     const data = db.getData();
 
-    if (id === 'dept-ise') {
-      return res.status(400).json({
-        error: 'Information Science & Engineering is the primary institutional department and cannot be deleted.',
-      });
+    const removedDept = data.departments.find(d => d.id === id);
+    if (!removedDept) return res.status(404).json({ error: 'Department not found.' });
+    const owners = data.users.filter(u => u.departmentId === id);
+    if (owners.some(u => u.role !== 'ADMIN') ||
+        Object.entries(data).some(([k, rows]) => k !== 'users' && Array.isArray(rows) &&
+          rows.some(r => r.departmentId === id || owners.some(u => r.authorUserId === u.id)))) {
+      return res.status(409).json({ error: 'This department has records. Deactivate it to preserve its history.' });
     }
-
-    const deptIdx = data.departments.findIndex((d) => d.id === id);
-    if (deptIdx === -1) {
-      return res.status(404).json({ error: 'Department not found.' });
-    }
-
-    const removedDept = data.departments.splice(deptIdx, 1)[0];
-
-    // Clean up associated users and profiles for this department
-    data.users = data.users.filter((u) => u.departmentId !== id);
-    data.staffProfiles = data.staffProfiles.filter((sp) => {
-      const u = data.users.find((user) => user.id === sp.userId);
-      return !u || u.departmentId !== id;
-    });
-
-    // Clean up isolated data for this department
-    if (data.structuredTimetables) {
-      data.structuredTimetables = data.structuredTimetables.filter((t) => t.departmentId !== id);
-    }
-    if (data.academicSubjects) {
-      data.academicSubjects = data.academicSubjects.filter((s) => s.departmentId !== id);
-    }
-    if (data.subjectAllocations) {
-      data.subjectAllocations = data.subjectAllocations.filter((a) => a.departmentId !== id);
-    }
-    if (data.students) {
-      data.students = data.students.filter((st) => st.departmentId !== id);
-    }
-
+    owners.forEach(u => revoke(u.id));
+    data.departments = data.departments.filter(d => d.id !== id);
+    data.staffProfiles = data.staffProfiles.filter(p => !owners.some(u => u.id === p.userId));
+    data.users = data.users.filter(u => u.departmentId !== id);
+    if (data.institution.defaultDepartmentId === id) data.institution.defaultDepartmentId = data.departments[0]?.id || '';
     db.save();
 
     logAudit(
@@ -929,7 +501,8 @@ apiRouter.post(
   requireRole(['ADMIN']),
   (req: AuthenticatedRequest, res: Response) => {
     const { id } = req.params;
-    const { newPassword, fullName, email, phone, designation } = req.body;
+    const { fullName, email, phone, designation, staffId } = req.body;
+    if (!validEmail(email) || !fullName?.trim()) return res.status(400).json({ error: 'Name and email are required.' });
     const data = db.getData();
     const dept = data.departments.find((d) => d.id === id);
     if (!dept) {
@@ -939,61 +512,19 @@ apiRouter.post(
     let adminUser = data.users.find((u) => u.departmentId === dept.id && u.role === 'ADMIN');
     let adminProfile = adminUser ? data.staffProfiles.find((sp) => sp.userId === adminUser!.id) : null;
 
-    const initialPassword =
-      newPassword && newPassword.trim().length >= 4 ? newPassword.trim() : 'mitm123';
-
-    if (!adminUser) {
-      const adminUserId = `user-admin-${dept.code.toLowerCase()}-${Date.now().toString(36)}`;
-      adminUser = {
-        id: adminUserId,
-        email: (email || `${dept.code.toLowerCase()}.admin@mitmysore.in`).trim().toLowerCase(),
-        passwordHash: initialPassword,
-        role: 'ADMIN',
-        departmentId: dept.id,
-        status: 'ACTIVE',
-        mustChangePassword: false,
-        createdAt: new Date().toISOString(),
-      };
-      adminProfile = {
-        id: `sp-${adminUserId}`,
-        userId: adminUserId,
-        staffId: `MITM-${dept.code}-ADM`,
-        fullName: (fullName || `${dept.name} Admin`).trim(),
-        phone: phone ? phone.trim() : '',
-        designation: designation || 'Associate Professor & Timetable Coordinator',
-        qualification: 'M.Tech, Ph.D',
-        specialization: dept.name,
-        isTeachingFaculty: true,
-        isMentorEligible: true,
-        bio: `Authorized Department Administrator for ${dept.name}, MIT Mysore.`,
-      };
-      data.users.push(adminUser);
-      data.staffProfiles.push(adminProfile);
-    } else {
-      if (email && email.trim()) {
-        const normEmail = email.trim().toLowerCase();
-        if (data.users.some((u) => u.email.toLowerCase() === normEmail && u.id !== adminUser!.id)) {
-          return res.status(400).json({ error: `Email ${normEmail} is already taken.` });
-        }
-        adminUser.email = normEmail;
-      }
-      if (fullName && adminProfile) {
-        adminProfile.fullName = fullName.trim();
-      }
-      if (phone && adminProfile) adminProfile.phone = phone.trim();
-      if (designation && adminProfile) adminProfile.designation = designation.trim();
-      if (newPassword && newPassword.trim().length >= 4) {
-        adminUser.passwordHash = newPassword.trim();
-      }
-    }
+    if (!adminUser) return res.status(404).json({ error: 'Administrator not found.' });
+    const initialPassword = temporaryPassword();
+    adminUser.passwordHash = hashPassword(initialPassword);
+    adminUser.mustChangePassword = true;
+    adminUser.email = email.trim().toLowerCase();
+    revoke(adminUser.id);
 
     dept.savedCredentials = {
       email: adminUser.email,
-      temporaryPassword: adminUser.passwordHash,
       issuedAt: new Date().toISOString(),
       role: 'Department Administrator (ADMIN)',
-      staffId: adminProfile?.staffId || `MITM-${dept.code}-ADM`,
-      adminName: adminProfile?.fullName || `${dept.name} Admin`,
+      staffId: staffId?.trim() || dept.savedCredentials?.staffId || `MITM-${dept.code}-ADM`,
+      adminName: fullName.trim() || `${dept.name} Admin`,
     };
 
     db.save();
@@ -1012,9 +543,9 @@ apiRouter.post(
       handoverCard: {
         departmentName: dept.name,
         departmentCode: dept.code,
-        adminName: adminProfile?.fullName || 'Department Admin',
+        adminName: fullName.trim() || 'Department Admin',
         email: adminUser.email,
-        temporaryPassword: adminUser.passwordHash,
+        temporaryPassword: initialPassword,
         role: 'Department Administrator (ADMIN)',
         designation: adminProfile?.designation || 'Department Administrator',
         phone: adminProfile?.phone || '',
@@ -1041,6 +572,10 @@ apiRouter.put(
       return res.status(404).json({ error: 'Department not found.' });
     }
 
+    if (code && !/^[A-Z][A-Z0-9-]{1,15}$/.test(code.trim().toUpperCase())) {
+      return res.status(400).json({ error: 'Invalid department code.' });
+    }
+    if (active === false) data.users.filter(u => u.departmentId === id).forEach(u => revoke(u.id));
     if (name) dept.name = name.trim();
     if (code) dept.code = code.trim().toUpperCase();
     if (description !== undefined) dept.description = description;
@@ -1085,7 +620,8 @@ apiRouter.post(
 
     if (hodUserId) {
       const newHod = data.users.find((u) => u.id === hodUserId);
-      if (!newHod) {
+      if (!newHod || newHod.departmentId !== dept.id || newHod.status !== 'ACTIVE' ||
+          !['FACULTY', 'HOD'].includes(newHod.role)) {
         return res.status(404).json({ error: 'Selected faculty user not found.' });
       }
       newHod.role = 'HOD';
@@ -1130,6 +666,12 @@ apiRouter.post(
     const normalizedEmail = email.trim().toLowerCase();
     let hodUser = data.users.find((u) => u.email.toLowerCase() === normalizedEmail);
 
+    if (!validEmail(normalizedEmail) || (hodUser && (hodUser.departmentId !== id ||
+        !['FACULTY', 'HOD'].includes(hodUser.role) || hodUser.status !== 'ACTIVE'))) {
+      return res.status(400).json({ error: 'Choose an active teaching account in this department or a new email.' });
+    }
+    const issued = hodUser ? undefined : temporaryPassword();
+
     // If there is an existing different HOD user, demote to FACULTY
     if (dept.hodId && (!hodUser || dept.hodId !== hodUser.id)) {
       const prevHod = data.users.find((u) => u.id === dept.hodId);
@@ -1143,7 +685,7 @@ apiRouter.post(
       hodUser = {
         id: newUserId,
         email: normalizedEmail,
-        passwordHash: 'mitm123',
+        passwordHash: hashPassword(issued!),
         role: 'HOD',
         departmentId: id,
         status: 'ACTIVE',
@@ -1189,7 +731,7 @@ apiRouter.post(
       req
     );
 
-    return res.json({ success: true, hodUser, department: dept });
+    return res.json({ success: true, hodUser, temporaryPassword: issued, department: dept });
   }
 );
 
@@ -1294,7 +836,11 @@ apiRouter.post(
     } = req.body;
 
     const data = db.getData();
-    const targetDeptId = departmentId || data.institution.defaultDepartmentId || 'dept-ise';
+    const targetDeptId = departmentId || req.user!.departmentId;
+    if (!validEmail(email) || !targetDeptId || !data.departments.some(d => d.id === targetDeptId)) {
+      return res.status(400).json({ error: 'A valid email and department are required.' });
+    }
+    const issued = temporaryPassword();
 
     if (!fullName || !email || !designation) {
       return res.status(400).json({ error: 'Full name, email, and designation are required.' });
@@ -1321,8 +867,8 @@ apiRouter.post(
     const newUser: User = {
       id: newUserId,
       email: normalizedEmail,
-      passwordHash: 'mitm123', // Initial development temporary password
-      role: 'FACULTY',
+      passwordHash: hashPassword(issued),
+      role: isTeaching ? 'FACULTY' : 'NON_TEACHING',
       departmentId: targetDeptId,
       status: 'ACTIVE',
       mustChangePassword: true, // Forces rotation on first login
@@ -1339,7 +885,7 @@ apiRouter.post(
       qualification: qualification || (isTeaching ? 'M.Tech' : 'Diploma / Degree'),
       specialization: specialization ? specialization.trim() : targetDept.name,
       isTeachingFaculty: isTeaching,
-      isMentorEligible: isMentorEligible !== undefined ? !!isMentorEligible : isTeaching,
+      isMentorEligible: isTeaching && isMentorEligible !== false,
       bio: bio || `${isTeaching ? 'Faculty member' : 'Technical staff'}, ${targetDept.name}`,
     };
 
@@ -1357,9 +903,25 @@ apiRouter.post(
     );
 
     return res.status(201).json({
+      temporaryPassword: issued,
       user: newUser,
       profile: newProfile,
     });
+  }
+);
+
+apiRouter.post('/staff/:userId/reset-password', authMiddleware, requireRole(['ADMIN']),
+  (req: AuthenticatedRequest, res: Response) => {
+    const account = db.getData().users.find(u => u.id === req.params.userId);
+    if (!account || account.role === 'ADMIN' || account.status !== 'ACTIVE') {
+      return res.status(404).json({ error: 'Active staff member not found.' });
+    }
+    const issued = temporaryPassword();
+    account.passwordHash = hashPassword(issued);
+    account.mustChangePassword = true;
+    revoke(account.id);
+    logAudit(req.user!, 'STAFF_PASSWORD_RESET', 'STAFF', account.id, 'Temporary password issued.', req);
+    return res.json({ email: account.email, temporaryPassword: issued });
   }
 );
 
@@ -1424,6 +986,8 @@ apiRouter.put(
       if (designation) profile.designation = designation;
       if (isTeachingFaculty !== undefined) profile.isTeachingFaculty = !!isTeachingFaculty;
       if (isMentorEligible !== undefined) profile.isMentorEligible = !!isMentorEligible;
+      if (user.role !== 'HOD' && user.role !== 'ADMIN') user.role = profile.isTeachingFaculty ? 'FACULTY' : 'NON_TEACHING';
+      if (!profile.isTeachingFaculty) profile.isMentorEligible = false;
       if (departmentId && departmentId !== user.departmentId) {
         user.departmentId = departmentId;
       }
@@ -1499,6 +1063,14 @@ apiRouter.delete(
       return res.status(404).json({ error: 'Staff member not found.' });
     }
 
+    if (!data.users[userIndex] || ['ADMIN', 'HOD'].includes(data.users[userIndex].role) ||
+        data.students.some(s => s.mentorId === userId) ||
+        data.mentorAllocations.some(a => a.groups.some(g => g.mentorId === userId)) ||
+        data.portfolioItems.some(i => i.facultyUserId === userId) ||
+        data.subjectAllocations.some(a => a.facultyUserId === userId)) {
+      return res.status(409).json({ error: 'This account holds a role or linked records. Reassign them first.' });
+    }
+    revoke(userId);
     const removedName = profileIndex !== -1 ? data.staffProfiles[profileIndex].fullName : userId;
 
     if (userIndex !== -1) data.users.splice(userIndex, 1);
@@ -1620,6 +1192,11 @@ apiRouter.post(
       ? Number(req.body.currentSemester)
       : (yr === 1 ? 1 : yr === 2 ? 3 : yr === 3 ? 5 : 7);
 
+    if (!/^[A-Z0-9-]{3,24}$/.test(normalizedUsn) || !fullName.trim() ||
+        !Number.isInteger(yr) || yr < 1 || yr > 4 || !Number.isInteger(sem) || Math.ceil(sem / 2) !== yr ||
+        (email && !validEmail(email)) || !data.departments.some(d => d.id === departmentId)) {
+      return res.status(400).json({ error: 'Check the USN, name, email, department, year and matching semester.' });
+    }
     const newStudent: Student = {
       id: `stud-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       usn: normalizedUsn,
@@ -1648,52 +1225,6 @@ apiRouter.post(
     );
 
     return res.status(201).json(newStudent);
-  }
-);
-
-apiRouter.post(
-  '/students/clear-all',
-  authMiddleware,
-  requireRole(['ADMIN', 'HOD']),
-  (req: AuthenticatedRequest, res: Response) => {
-    const { departmentId } = req.body;
-    const data = db.getData();
-    const deptId = departmentId || (req.user?.role === 'HOD' ? req.user?.departmentId : 'dept-ise');
-
-    const previousCount = data.students.filter((s) => !deptId || s.departmentId === deptId).length;
-    data.students = data.students.filter((s) => deptId && s.departmentId !== deptId);
-    data.studentPromotionHistory = (data.studentPromotionHistory || []).filter(
-      (h: any) => deptId && h.departmentId !== deptId
-    );
-
-    if (data.mentorAllocations) {
-      data.mentorAllocations.forEach((a) => {
-        if (!deptId || a.departmentId === deptId) {
-          if (a.groups) {
-            a.groups.forEach((g) => {
-              g.studentIds = [];
-            });
-          }
-        }
-      });
-    }
-
-    db.save();
-
-    logAudit(
-      { id: req.user!.id, email: req.user!.email, role: req.user!.role },
-      'CLEAR_ALL_STUDENTS',
-      'STUDENT',
-      deptId || 'all',
-      `Cleared ${previousCount} student records from department ${deptId} for clean testing from scratch.`,
-      req
-    );
-
-    return res.json({
-      success: true,
-      message: `Successfully cleared ${previousCount} student records. Database is now clean for fresh input.`,
-      clearedCount: previousCount,
-    });
   }
 );
 
@@ -2393,6 +1924,35 @@ apiRouter.post(
     const currAcademicYear = academicYear || data.institution.currentAcademicYear;
     const yearNum = Number(studentYear);
 
+    const selected = new Set<string>();
+    const mentors = new Set<string>();
+    if (!groups.length || ![0, 1, 2, 3, 4].includes(yearNum)) {
+      return res.status(400).json({ error: 'Choose a cohort and at least one mentor.' });
+    }
+    for (const group of groups) {
+      const mentor = data.users.find(u => u.id === group.mentorId && u.departmentId === departmentId);
+      const profile = data.staffProfiles.find(p => p.userId === group.mentorId);
+      if (!mentor || mentor.status !== 'ACTIVE' || !profile?.isTeachingFaculty ||
+          !profile.isMentorEligible || mentors.has(mentor.id)) {
+        return res.status(400).json({ error: 'Select distinct, active teaching mentors.' });
+      }
+      mentors.add(mentor.id);
+      group.mentorName = profile.fullName;
+      group.staffId = profile.staffId;
+      const assigned = group.students ?? group.studentIds;
+      if (!Array.isArray(assigned)) return res.status(400).json({ error: 'Invalid student list.' });
+      for (const entry of assigned) {
+        const id = typeof entry === 'string' ? entry : entry?.id;
+        const student = data.students.find(st => st.id === id && st.departmentId === departmentId);
+        if (selected.has(id) || !student || student.status !== 'ACTIVE' ||
+            (yearNum ? student.currentYear !== yearNum : student.currentYear < 2)) {
+          return res.status(400).json({ error: 'Check for duplicate students or students outside this cohort.' });
+        }
+        selected.add(id);
+      }
+    }
+    if (!selected.size) return res.status(400).json({ error: 'Assign at least one student.' });
+
     // Archive or update existing allocation for this cohort
     const existing = data.mentorAllocations.find(
       (a) => a.departmentId === departmentId && a.studentYear === yearNum
@@ -2432,11 +1992,24 @@ apiRouter.post(
     };
 
     if (existing) {
-      existing.status = 'ARCHIVED';
+      if (existing.status === 'DRAFT') existing.status = 'ARCHIVED';
+    }
+    if (publishImmediately) {
+      for (const previous of data.mentorAllocations) {
+        if (previous.departmentId !== departmentId || previous.status !== 'PUBLISHED') continue;
+        if (previous.studentYear === yearNum) previous.status = 'ARCHIVED';
+      }
     }
     data.mentorAllocations.unshift(newAllocation);
 
     if (publishImmediately) {
+      for (const student of data.students) {
+        if (student.departmentId === departmentId && (yearNum ? student.currentYear === yearNum : student.currentYear > 1)) {
+          student.mentorId = null;
+          delete student.mentorName;
+          delete student.mentorStaffId;
+        }
+      }
       // Update mentor assignment directly on Student records
       for (const group of newAllocation.groups) {
         const mentorProfile = data.staffProfiles.find((sp) => sp.userId === group.mentorId);
@@ -2453,7 +2026,7 @@ apiRouter.post(
       // Dispatch ONE single official broadcast circular for the department
       const cohortLabel = yearNum === 0 ? 'Combined 2nd, 3rd & 4th Years' : `Year ${yearNum}`;
       dispatchNotification(
-        'FACULTY',
+        'DEPT_' + departmentId,
         'Official Mentor-Mentee Allocation Committed',
         `Official mentor allocation for ${cohortLabel} (${currAcademicYear}) has been committed and published across ${newAllocation.groups.length} faculty mentors.`,
         'CIRCULAR',
@@ -2603,7 +2176,7 @@ apiRouter.get(
         for (const sId of group.studentIds) {
           if (!addedStudentIds.has(sId)) {
             const s = data.students.find((stud) => stud.id === sId);
-            if (s) {
+            if (s?.mentorId === facultyUserId && s.status === 'ACTIVE') {
               addedStudentIds.add(sId);
               mentees.push({
                 student: s,
@@ -2671,7 +2244,7 @@ apiRouter.post('/academic-subjects', authMiddleware, requireRole(['ADMIN']), (re
 
   const newSubject: AcademicSubject = {
     id: `subj-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-    departmentId: departmentId || 'dept-ise',
+    departmentId: departmentId || req.user!.departmentId || data.institution.defaultDepartmentId,
     year: Number(year),
     semester: Number(semester),
     code: String(code).trim().toUpperCase(),
@@ -2754,27 +2327,10 @@ apiRouter.delete('/academic-subjects/:id', authMiddleware, requireRole(['ADMIN']
   return res.json({ success: true, message: `Subject ${removed.code} deleted.` });
 });
 
-apiRouter.post('/academic-subjects/seed-mitm', authMiddleware, requireRole(['ADMIN']), (req: AuthenticatedRequest, res: Response) => {
-  const data = db.getData();
-  data.academicSubjects = getInitialAcademicSubjects();
-  db.save();
-
-  logAudit(
-    { id: req.user!.id, email: req.user!.email, role: req.user!.role },
-    'SEED_ACADEMIC_SUBJECTS',
-    'ACADEMIC_SUBJECT',
-    'seed',
-    `Re-seeded official MIT Mysore academic curriculum subjects.`,
-    req
-  );
-
-  return res.json({ success: true, count: data.academicSubjects.length, subjects: data.academicSubjects });
-});
-
 apiRouter.post('/academic-subjects/reset', authMiddleware, requireRole(['ADMIN']), (req: AuthenticatedRequest, res: Response) => {
   const { departmentId } = req.body;
   const data = db.getData();
-  const targetDeptId = departmentId || req.user!.departmentId || 'dept-ise';
+  const targetDeptId = departmentId || req.user!.departmentId || data.institution.defaultDepartmentId;
   const initialCount = data.academicSubjects.length;
   data.academicSubjects = (data.academicSubjects || []).filter((s) => s.departmentId !== targetDeptId);
   db.save();
@@ -2821,7 +2377,7 @@ apiRouter.post('/subject-allocations/batch-save', authMiddleware, requireRole(['
   const data = db.getData();
   if (!data.subjectAllocations) data.subjectAllocations = [];
 
-  const depId = departmentId || 'dept-ise';
+  const depId = departmentId || req.user!.departmentId || data.institution.defaultDepartmentId;
   const yr = Number(year) || 3;
   const sem = Number(semester) || 6;
 
@@ -2872,30 +2428,56 @@ apiRouter.post('/timetables/multi-section-save', authMiddleware, requireRole(['A
 
   const data = db.getData();
   const now = new Date().toISOString();
-  const depId = departmentId || 'dept-ise';
-  const yr = Number(year) || 3;
+  const depId = departmentId || req.user!.departmentId || data.institution.defaultDepartmentId;
+  const yr = Number(year);
   const semName = typeof semester === 'string' ? semester : getOrdinalSemester(Number(semester));
 
   // Cross-section collision check
-  const crossCheck = validateCrossSectionClashes(
-    timetables.map((t: any) => ({ section: t.section, schedule: t.schedule || [] }))
-  );
-
-  const savedResults: StructuredTimetable[] = [];
-
-  if (publishAll && crossCheck.isValid) {
-    // When a new semester is committed for this year cohort (e.g. 1st Year Sem 2),
-    // remove the previous committed semester records (e.g. Sem 1) so only the latest semester is active
-    data.structuredTimetables = data.structuredTimetables.filter(
-      (st) => !(st.departmentId === depId && st.studentYear === yr && st.semester !== semName)
-    );
+  const semesterNumber = parseInt(semName, 10);
+  if (!depId || !Number.isInteger(yr) || yr < 1 || yr > 4 ||
+      Math.ceil(semesterNumber / 2) !== yr || semName !== getOrdinalSemester(semesterNumber) ||
+      new Set(timetables.map(t => t.section)).size !== timetables.length ||
+      timetables.some(t => !t.section?.trim() || !Array.isArray(t.schedule))) {
+    return res.status(400).json({ error: 'Check the year, semester and section names.' });
   }
-
+  const active = data.structuredTimetables.filter(st => st.departmentId === depId && st.status === 'PUBLISHED');
+  const others = active.filter(st => st.studentYear !== yr ||
+    (st.semester === semName && !timetables.some(t => t.section === st.section)));
+  const proposed = [...timetables, ...others.map(t => ({ ...t, section: t.semester + ' ' + t.section }))];
+  const crossCheck = validateCrossSectionClashes(proposed);
+  if (publishAll) {
+    const rooms = new Set<string>();
+    for (const table of proposed) {
+      const periods = new Set<string>();
+      for (const slot of table.schedule) {
+        if (slot.isBreak || !slot.courseCode) continue;
+        const key = slot.day + '-' + slot.periodIndex;
+        const room = String(slot.room || table.roomNumber || '').trim().toUpperCase();
+        if (periods.has(key) || (room && rooms.has(key + '-' + room))) {
+          return res.status(409).json({ error: 'Duplicate period or room conflict at ' + key });
+        }
+        if (slot.facultyUserId && !data.users.some(u => u.id === slot.facultyUserId &&
+            u.departmentId === depId && ['FACULTY','HOD'].includes(u.role) && u.status === 'ACTIVE')) {
+          return res.status(400).json({ error: 'Assign an active faculty member to ' + slot.courseCode });
+        }
+        periods.add(key);
+        if (room) rooms.add(key + '-' + room);
+      }
+      if (!periods.size) return res.status(400).json({ error: 'Every published section needs at least one class.' });
+    }
+    if (!crossCheck.isValid) return res.status(409).json({ error: crossCheck.clashes[0] });
+    for (const old of active) {
+      if (!others.includes(old)) {
+        old.status = 'ARCHIVED';
+        old.isActive = false;
+      }
+    }
+  }
+  const savedResults: StructuredTimetable[] = [];
   for (const t of timetables) {
-    let existing = data.structuredTimetables.find(
-      (st) => st.departmentId === depId && st.semester === semName && st.section === t.section && st.status !== 'REPLACED' && st.status !== 'ARCHIVED'
-    );
-
+    const versions = data.structuredTimetables.filter(st => st.departmentId === depId &&
+      st.semester === semName && st.section === t.section);
+    const existing = versions.find(st => ['DRAFT', 'VALIDATED'].includes(st.status));
     const validationReport = {
       isValid: crossCheck.isValid,
       checkedAt: now,
@@ -2933,7 +2515,7 @@ apiRouter.post('/timetables/multi-section-save', authMiddleware, requireRole(['A
         classTeacher: t.classTeacher || '',
         status: (publishAll && crossCheck.isValid) ? 'PUBLISHED' : (crossCheck.isValid ? 'VALIDATED' : 'DRAFT'),
         isValidated: crossCheck.isValid,
-        version: 1,
+        version: 1 + Math.max(0, ...versions.map(v => v.version)),
         isActive: !!(publishAll && crossCheck.isValid),
         facultyAssignments: t.facultyAssignments || [],
         schedule: t.schedule || [],
@@ -2949,6 +2531,10 @@ apiRouter.post('/timetables/multi-section-save', authMiddleware, requireRole(['A
     }
   }
 
+  if (publishAll) {
+    dispatchNotification('DEPT_' + depId, 'Timetable published', semName + ' is available in Timetables.',
+      'CIRCULAR', '/timetables', { id: req.user!.id, name: 'Academic Office' });
+  }
   db.save();
 
   logAudit(
@@ -2967,30 +2553,6 @@ apiRouter.post('/timetables/multi-section-save', authMiddleware, requireRole(['A
   });
 });
 
-apiRouter.post('/timetables/seed-mitm-6th-sem', authMiddleware, requireRole(['ADMIN']), (req: AuthenticatedRequest, res: Response) => {
-  const data = db.getData();
-  const mitmTimetables = getInitial6thSemTimetables();
-
-  // Replace or add 6th sem timetables
-  data.structuredTimetables = data.structuredTimetables.filter(
-    (t) => !(t.departmentId === 'dept-ise' && t.semester === '6th Semester')
-  );
-  data.structuredTimetables.unshift(...mitmTimetables);
-  db.save();
-
-  logAudit(
-    { id: req.user!.id, email: req.user!.email, role: req.user!.role },
-    'SEED_MITM_6TH_SEM_TIMETABLE',
-    'TIMETABLE',
-    'dept-ise-6th-sem',
-    'Seeded official MIT Mysore 6th Semester timetables for Sections A, B, and C.',
-    req
-  );
-
-  return res.json({ success: true, timetables: mitmTimetables });
-});
-
-// Structured Timetable Query
 apiRouter.get(
   '/timetables/structured',
   authMiddleware,
@@ -3009,13 +2571,13 @@ apiRouter.get(
       }
     } else if (currentUser.role === 'HOD') {
       // HOD may view only published timetables for their assigned department
-      const userDeptId = currentUser.departmentId || 'dept-ise';
+      const userDeptId = currentUser.departmentId || data.institution.defaultDepartmentId;
       list = list.filter(
         (t) => t.departmentId === userDeptId && t.status === 'PUBLISHED'
       );
     } else {
       // FACULTY & NON_TEACHING may view only published timetables for their department
-      const userDeptId = currentUser.departmentId || 'dept-ise';
+      const userDeptId = currentUser.departmentId || data.institution.defaultDepartmentId;
       list = list.filter(
         (t) => (t.departmentId === userDeptId || !t.departmentId) && t.status === 'PUBLISHED'
       );
@@ -3070,7 +2632,7 @@ apiRouter.get(
     const currentUser = req.user!;
     const depId = (currentUser.role === 'ADMIN' && departmentId)
       ? (departmentId as string)
-      : (currentUser.departmentId || 'dept-ise');
+      : (currentUser.departmentId || data.institution.defaultDepartmentId);
 
     // Only active published/committed timetables for this department
     const published = (data.structuredTimetables || []).filter(
@@ -3792,7 +3354,7 @@ apiRouter.get('/timetables/official', (req: Request, res: Response) => {
 
   let tts = data.officialTimetables.filter((t) => t.isActive);
   if (activeDeptId) {
-    tts = tts.filter((t) => t.departmentId === activeDeptId || t.departmentId === 'dept-ise' || !t.departmentId);
+    tts = tts.filter((t) => t.departmentId === activeDeptId);
   }
   if (year) {
     tts = tts.filter((t) => t.studentYear === Number(year));
@@ -4072,6 +3634,7 @@ apiRouter.get(
     const data = db.getData();
     const { facultyUserId } = req.query;
     const targetUserId = (facultyUserId as string) || req.user!.id;
+    if (!data.users.some(u => u.id === targetUserId)) return res.status(404).json({ error: 'Account not found.' });
 
     if (!data.customPortfolioCategories) {
       data.customPortfolioCategories = {};
@@ -4104,7 +3667,7 @@ apiRouter.post(
       data.customPortfolioCategories = {};
     }
 
-    const targetUserId = facultyUserId || req.user!.id;
+    const targetUserId = req.user!.id;
     if (!data.customPortfolioCategories[targetUserId]) {
       data.customPortfolioCategories[targetUserId] = [...DEFAULT_PORTFOLIO_CATEGORIES];
     }
@@ -4128,7 +3691,7 @@ apiRouter.delete(
     }
 
     const data = db.getData();
-    const targetUserId = facultyUserId || req.user!.id;
+    const targetUserId = req.user!.id;
 
     if (req.user!.role !== 'ADMIN' && targetUserId !== req.user!.id) {
       return res.status(403).json({ error: 'Permission denied to delete category for another faculty.' });
@@ -4173,7 +3736,7 @@ apiRouter.post(
       id: `port-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       facultyUserId: req.user!.id,
       facultyName: profile?.fullName || req.user!.email,
-      departmentId: req.user!.departmentId || 'dept-ise',
+      departmentId: req.user!.departmentId || data.institution.defaultDepartmentId,
       category,
       title: title.trim(),
       academicYear: academicYear || data.institution.currentAcademicYear,
@@ -4345,7 +3908,7 @@ apiRouter.post(
     }
 
     const data = db.getData();
-    const departmentId = req.user!.departmentId || 'dept-ise';
+    const departmentId = req.user!.departmentId || data.institution.defaultDepartmentId;
     const profile = data.staffProfiles.find((sp) => sp.userId === req.user!.id);
 
     const newTask: Task = {
@@ -4501,7 +4064,7 @@ apiRouter.post(
         taskId,
         facultyUserId: req.user!.id,
         facultyName,
-        departmentId: req.user!.departmentId || 'dept-ise',
+        departmentId: req.user!.departmentId || data.institution.defaultDepartmentId,
         status: 'ASSIGNED',
         currentVersion: 0,
         reviews: [],
@@ -4632,33 +4195,19 @@ apiRouter.post(
 
 apiRouter.get('/feed', (req: Request, res: Response) => {
   const data = db.getData();
-  const sessionToken =
-    req.cookies?.fpms_session ||
-    (req.headers.authorization?.startsWith('Bearer ')
-      ? req.headers.authorization.substring(7)
-      : null);
-
-  const isAuthenticated = !!sessionToken && data.users.some((u) => u.id === sessionToken);
-  const now = new Date();
-
-  let posts = data.feedPosts.filter((p) => {
-    if (p.expiresAt && !p.isPinned && new Date(p.expiresAt) < now) {
-      return false;
-    }
-    return true;
+  const user = sessionUser(req);
+  const now = Date.now();
+  const posts = data.feedPosts.filter(p => {
+    if (p.expiresAt && Date.parse(p.expiresAt) <= now) return false;
+    if (!user || user.mustChangePassword) return p.visibility === 'PUBLIC' && p.isApproved;
+    if (p.authorUserId === user.id) return true;
+    const author = data.users.find(u => u.id === p.authorUserId);
+    return p.visibility !== 'PRIVATE' && (user.departmentId === null || author?.departmentId === user.departmentId);
   });
-
-  if (!isAuthenticated) {
-    // Public landing page only shows approved PUBLIC posts
-    posts = posts.filter((p) => p.visibility === 'PUBLIC' && p.isApproved);
-  }
-
-  // If no posts are active, fallback to pinned default post
-  if (posts.length === 0) {
-    posts = data.feedPosts.filter((p) => p.isPinned);
-  }
-
-  return res.json(posts);
+  if (user && !user.mustChangePassword) return res.json(posts);
+  return res.json(posts.map(({ id, title, content, authorName, authorRole, mediaUrls, mediaUrl, mediaType,
+    category, eventDate, createdAt, isPinned }) => ({ id, title, content, authorName, authorRole, mediaUrls,
+    mediaUrl, mediaType, category, eventDate, createdAt, isPinned, visibility: 'PUBLIC', isApproved: true })));
 });
 
 apiRouter.post(
@@ -4714,7 +4263,7 @@ apiRouter.post(
       mediaUrl: finalMediaUrls[0] || undefined,
       mediaUrls: finalMediaUrls,
       mediaType: mediaType || 'IMAGE',
-      visibility: visibility || 'PUBLIC',
+      visibility: visibility === 'PUBLIC' && ['ADMIN', 'HOD'].includes(req.user!.role) ? 'PUBLIC' : 'INSTITUTION',
       durationDays: dur,
       expiresAt,
       isPinned: !!isPinned,
@@ -4873,7 +4422,7 @@ apiRouter.put(
     if (content) post.content = content.trim();
     if (category) post.category = category;
     if (eventDate) post.eventDate = eventDate;
-    if (visibility) post.visibility = visibility;
+    if (visibility) post.visibility = visibility === 'PUBLIC' && ['ADMIN', 'HOD'].includes(req.user!.role) ? 'PUBLIC' : 'INSTITUTION';
     if (isPinned !== undefined) (post as any).isPinned = !!isPinned;
 
     if (req.body.expiresAt !== undefined) {
@@ -5146,7 +4695,7 @@ apiRouter.delete(
 
       // If user is Admin or the author or direct private recipient, delete from database
       if (
-        currentUser.role === 'ADMIN' ||
+        (currentUser.role === 'ADMIN' && currentUser.departmentId === null) ||
         notif.actorUserId === currentUser.id ||
         notif.recipientUserId === currentUser.id
       ) {
@@ -5183,7 +4732,7 @@ apiRouter.post(
       (data.notifications || []).forEach((n) => {
         if (idSet.has(n.id)) {
           if (
-            currentUser.role === 'ADMIN' ||
+            (currentUser.role === 'ADMIN' && currentUser.departmentId === null) ||
             n.actorUserId === currentUser.id ||
             n.recipientUserId === currentUser.id
           ) {
@@ -5201,7 +4750,7 @@ apiRouter.post(
       data.notifications = (data.notifications || []).filter((n) => {
         if (idSet.has(n.id)) {
           if (
-            currentUser.role === 'ADMIN' ||
+            (currentUser.role === 'ADMIN' && currentUser.departmentId === null) ||
             n.actorUserId === currentUser.id ||
             n.recipientUserId === currentUser.id
           ) {
@@ -5333,7 +4882,7 @@ apiRouter.put(
 apiRouter.post(
   '/notifications/circular',
   authMiddleware,
-  requireRole(['ADMIN', 'HOD', 'NON_TEACHING', 'FACULTY']),
+  requireRole(['ADMIN', 'HOD']),
   (req: AuthenticatedRequest, res: Response) => {
     const {
       title,
@@ -5371,8 +4920,8 @@ apiRouter.post(
       `MITM/${deptCode}/CIR/${new Date().getFullYear()}/${Math.floor(100 + Math.random() * 900)}`;
 
     // Resolve target audience: 1. Department Staff Only or 2. Throughout the College
-    const isDeptOnly = targetAudience === 'DEPARTMENT_STAFF';
-    const recipientUserId = isDeptOnly ? `DEPT_${req.user!.departmentId || 'dept-ise'}` : 'ALL';
+    const isDeptOnly = req.user!.departmentId !== null;
+    const recipientUserId = isDeptOnly ? `DEPT_${req.user!.departmentId}` : 'ALL';
 
     // Create exactly ONE single broadcast notification record instead of duplicating per user
     const singleNotif: Notification = {
@@ -5433,7 +4982,7 @@ apiRouter.get(
     try {
       const data = db.getData();
       const currentUser = req.user!;
-      const deptId = (req.query.departmentId as string) || currentUser.departmentId || 'dept-ise';
+      const deptId = (req.query.departmentId as string) || currentUser.departmentId || data.institution.defaultDepartmentId;
 
       // RBAC check: Non-admins can only view their own department
       if (currentUser.role !== 'ADMIN' && currentUser.departmentId && currentUser.departmentId !== deptId) {
@@ -5639,6 +5188,19 @@ apiRouter.post(
 
       const now = new Date().toISOString();
       const existingIdx = runData.id ? data.sectionAllocationRuns.findIndex((r) => r.id === runData.id) : -1;
+      const roster = data.students.filter(st => st.departmentId === runData.departmentId &&
+        st.currentYear === Number(runData.yearOfStudy) && st.status === 'ACTIVE');
+      const assigned = runData.students;
+      const sections = runData.sections;
+      if (!Array.isArray(assigned) || !Array.isArray(sections) || !roster.length ||
+          assigned.length !== roster.length || new Set(assigned.map(a => a.studentId)).size !== assigned.length ||
+          new Set(sections.map(sec => sec.name)).size !== sections.length ||
+          sections.some(sec => !sec.name?.trim() || !(sec.capacity > 0) ||
+            assigned.filter(a => a.assignedSection === sec.name).length > sec.capacity) ||
+          assigned.some(a => !sections.some(sec => sec.name === a.assignedSection) ||
+            !roster.some(st => st.id === a.studentId && st.usn === a.usn))) {
+        return res.status(409).json({ error: 'Check roster changes, duplicate assignments and section capacities. Generate a new preview.' });
+      }
       const currentVer = existingIdx >= 0 ? data.sectionAllocationRuns[existingIdx].versionNumber + 1 : 1;
 
       const actorProfile = data.staffProfiles.find((sp) => sp.userId === req.user!.id);
@@ -5678,7 +5240,7 @@ apiRouter.post(
       // Assign the finalized section to the official student database records
       let updatedStudentsCount = 0;
       for (const allocated of publishedRun.students) {
-        const student = data.students.find((s) => s.id === allocated.studentId || s.usn === allocated.usn);
+        const student = data.students.find((s) => s.id === allocated.studentId && s.usn === allocated.usn);
         if (student) {
           student.section = allocated.assignedSection;
           updatedStudentsCount++;

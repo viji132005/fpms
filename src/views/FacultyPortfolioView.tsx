@@ -110,7 +110,7 @@ export const FacultyPortfolioView: React.FC = () => {
     setIsLoading(true);
     try {
       const [staffRes, portfolioRes, deptsRes] = await Promise.all([
-        authFetch('/api/staff?departmentId=ALL'),
+        authFetch('/api/staff'),
         authFetch('/api/portfolio'), // Public institutional repository
         authFetch('/api/departments'), // Real departments registered in Master Admin
       ]);
@@ -408,10 +408,10 @@ export const FacultyPortfolioView: React.FC = () => {
           </div>
           <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
             <FolderGit2 className="w-5 h-5 text-[#7B1113]" />
-            <span>Institutional Academic Portfolio & Research Repository</span>
+            <span>Department portfolios</span>
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Public academic repository · Open institutional access to faculty research, publications, patents, and certifications.
+            Browse research, publications and certificates shared in your department.
           </p>
         </div>
 

@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { User, StaffProfile, Department, Notification, InstitutionSettings } from '../types/index.ts';
-import { authFetch, authFetchJson, setAuthToken, getAuthToken } from '../utils/api.ts';
+import { authFetch, authFetchJson } from '../utils/api.ts';
 
 interface AuthContextType {
   user: User | null;
@@ -14,7 +14,6 @@ interface AuthContextType {
   unreadCount: number;
   isMasterAdmin: boolean;
   login: (email: string, pass: string) => Promise<{ success: boolean; error?: string }>;
-  loginWithMasterOtp: (email: string, otp: string) => Promise<{ success: boolean; error?: string }>;
   logout: () => Promise<void>;
   refreshAuth: () => Promise<void>;
   refreshNotifications: () => Promise<void>;
@@ -38,7 +37,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         profile?: StaffProfile;
         department?: Department;
         institution?: InstitutionSettings;
-        token?: string;
       }>('/api/auth/me');
 
       if (status === 200 && data?.user) {
@@ -47,9 +45,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         setDepartment(data.department || null);
         if (data.institution) {
           setInstitution(data.institution);
-        }
-        if (data.token) {
-          setAuthToken(data.token);
         }
         return;
       }
@@ -79,11 +74,20 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   };
 
   useEffect(() => {
+    try {
+      for (const key of ['fpms_auth_token', 'fpms_token', 'fpms_user', 'fpms_department', 'fpms_profile']) localStorage.removeItem(key);
+    } catch { /* Cookies alone are sufficient. */ }
+    const expire = () => {
+      setUser(null); setProfile(null); setDepartment(null); setInstitution(null);
+      setNotifications([]); setActiveTab('dashboard');
+    };
+    window.addEventListener('fpms:expired', expire);
     fetchAuthUser();
+    return () => window.removeEventListener('fpms:expired', expire);
   }, []);
 
   useEffect(() => {
-    if (user) {
+    if (user && !user.mustChangePassword) {
       fetchNotifications();
       // Periodically refresh notifications every 30 seconds
       const interval = setInterval(fetchNotifications, 30000);
@@ -105,44 +109,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       if (!res.ok) {
         return { success: false, error: data.error || 'Login failed' };
       }
-      if (data.token) {
-        setAuthToken(data.token);
-      }
       setUser(data.user);
       setProfile(data.profile);
       setDepartment(data.department);
-      const isMaster = Boolean(
-        data.user?.role === 'ADMIN' &&
-          (!data.user.departmentId ||
-            data.user.email.toLowerCase().includes('masteradmin') ||
-            data.user.email.toLowerCase().includes('4mh23is119'))
-      );
+      setInstitution(data.institution);
+      const isMaster = data.user.role === 'ADMIN' && data.user.departmentId === null;
       setActiveTab(isMaster ? 'departments' : 'dashboard');
-      return { success: true };
-    } catch (err: any) {
-      return { success: false, error: err.message || 'Network error' };
-    }
-  };
-
-  const loginWithMasterOtp = async (email: string, otp: string) => {
-    try {
-      const res = await fetch('/api/auth/master-admin/verify-otp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ email, otp }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        return { success: false, error: data.error || 'Verification failed.' };
-      }
-      if (data.token) {
-        setAuthToken(data.token);
-      }
-      setUser(data.user);
-      setProfile(data.profile);
-      setDepartment(null);
-      setActiveTab('departments'); // Direct to Master Admin Department management
       return { success: true };
     } catch (err: any) {
       return { success: false, error: err.message || 'Network error' };
@@ -151,9 +123,15 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   const logout = async () => {
     try {
-      await authFetch('/api/auth/logout', { method: 'POST' });
-    } finally {
-      setAuthToken(null);
+      const result = await authFetch('/api/auth/logout', { method: 'POST' });
+      if (!result.ok) throw Error();
+    } catch {
+      window.alert('Could not sign out. Reconnect and try again.');
+      return;
+    }
+    {
+      setInstitution(null);
+      setNotifications([]);
       setUser(null);
       setProfile(null);
       setDepartment(null);
@@ -170,12 +148,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     return true;
   }).length;
 
-  const isMasterAdmin = Boolean(
-    user?.role === 'ADMIN' &&
-      (!user.departmentId ||
-        user.email.toLowerCase().includes('masteradmin') ||
-        user.email.toLowerCase().includes('4mh23is119'))
-  );
+  const isMasterAdmin = user?.role === 'ADMIN' && user.departmentId === null;
 
   return (
     <AuthContext.Provider
@@ -191,7 +164,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         unreadCount,
         isMasterAdmin,
         login,
-        loginWithMasterOtp,
         logout,
         refreshAuth: fetchAuthUser,
         refreshNotifications: fetchNotifications,

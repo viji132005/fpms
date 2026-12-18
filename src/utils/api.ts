@@ -1,44 +1,9 @@
-/**
- * Institutional API client helper for FPMS
- * Automatically attaches Authorization header Bearer token and credentials: 'include'
- * for seamless operation inside iframes and standard browser sessions.
- */
-
-const TOKEN_KEY = 'fpms_auth_token';
-
-export function getAuthToken(): string | null {
-  try {
-    return localStorage.getItem(TOKEN_KEY);
-  } catch {
-    return null;
-  }
-}
-
-export function setAuthToken(token: string | null) {
-  try {
-    if (token) {
-      localStorage.setItem(TOKEN_KEY, token);
-    } else {
-      localStorage.removeItem(TOKEN_KEY);
-    }
-  } catch (e) {
-    console.error('Failed to access localStorage:', e);
-  }
-}
-
 export async function authFetch(url: string, options: RequestInit = {}): Promise<Response> {
-  const token = getAuthToken();
-  const headers = new Headers(options.headers || {});
-
-  if (token && !headers.has('Authorization')) {
-    headers.set('Authorization', `Bearer ${token}`);
+  const response = await fetch(url, { ...options, credentials: 'same-origin' });
+  if (response.status === 401 && url !== '/api/auth/me') {
+    window.dispatchEvent(new Event('fpms:expired'));
   }
-
-  return fetch(url, {
-    ...options,
-    headers,
-    credentials: 'include',
-  });
+  return response;
 }
 
 export async function authFetchJson<T = any>(

@@ -38,11 +38,8 @@ export class ErrorBoundary extends Component<Props, State> {
     }
   };
 
-  public handleClearSessionAndHome = () => {
-    localStorage.removeItem('fpms_token');
-    localStorage.removeItem('fpms_user');
-    localStorage.removeItem('fpms_profile');
-    localStorage.removeItem('fpms_department');
+  public handleClearSessionAndHome = async () => {
+    await fetch('/api/auth/logout', { method: 'POST' });
     window.location.href = '/';
   };
 

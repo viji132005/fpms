@@ -62,7 +62,7 @@ export async function generateCollegeAllotmentPdf(options: AllotmentPdfOptions):
     yearLabel,
     title,
     groups,
-    logoUrl = '/assets/aistudio/mit_logo_e728531b.webp',
+    logoUrl = '/mit_logo.webp',
   } = options;
 
   // Resolve dynamic title matching MIT Mysore college standard
