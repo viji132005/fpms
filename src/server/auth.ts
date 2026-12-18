@@ -99,7 +99,7 @@ export function authMiddleware(req: AuthenticatedRequest, res: Response, next: N
     }
   }
   if (['FACULTY', 'NON_TEACHING'].includes(user.role) &&
-      /^\/(students|section-allocations|mentor-allocation(?!\/my-students)|reports|analytics)(\/|$)/.test(route)) {
+      /^\/(students|section-allocations|mentor-allocation(?!\/my-students)|analytics)(\/|$)/.test(route)) {
     return res.status(403).json({ error: 'Department administrator or HOD access required.' });
   }
   db.run(user, tx => {

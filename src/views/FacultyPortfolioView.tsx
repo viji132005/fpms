@@ -1,3 +1,4 @@
+import { PortfolioReport } from '../components/PortfolioReport.tsx';
 import React, { useEffect, useState, useRef } from 'react';
 import { PortfolioItem, StaffProfile, Department } from '../types/index.ts';
 import { useAuth } from '../context/AuthContext.tsx';
@@ -31,7 +32,11 @@ import {
 import { PdfCanvasViewer } from '../components/PdfCanvasViewer.tsx';
 
 export const FacultyPortfolioView: React.FC = () => {
-  const { user, profile, department } = useAuth();
+  const { user, profile, department, institution } = useAuth();
+  const currentYear = institution?.currentAcademicYear || '2026-27';
+  const firstYear = Number.parseInt(currentYear, 10);
+  const academicYears = [currentYear, ...[1, 2, 3, 4].map(n =>
+    String(firstYear - n) + '-' + String(firstYear - n + 1).slice(-2))];
   const deptId = department?.id || 'dept-ise';
 
   // Navigation state
@@ -82,7 +87,7 @@ export const FacultyPortfolioView: React.FC = () => {
   const [formData, setFormData] = useState({
     category: 'Research Publications',
     title: '',
-    academicYear: '2026-27',
+    academicYear: currentYear,
     eventDate: new Date().toISOString().split('T')[0],
     details: {} as Record<string, any>,
     evidenceDocUrl: '',
@@ -277,7 +282,7 @@ export const FacultyPortfolioView: React.FC = () => {
         setFormData({
           category: categories[0] || 'Research Publications',
           title: '',
-          academicYear: '2026-27',
+          academicYear: currentYear,
           eventDate: new Date().toISOString().split('T')[0],
           details: {},
           evidenceDocUrl: '',
@@ -285,9 +290,12 @@ export const FacultyPortfolioView: React.FC = () => {
         });
         if (fileInputRef.current) fileInputRef.current.value = '';
         loadData();
+      } else {
+        const result = await res.json();
+        setFileError(result.error || 'Could not save this activity.');
       }
     } catch (err) {
-      console.error('Error creating portfolio record:', err);
+      setFileError('Unable to save. Check the connection and try again.');
     }
   };
 
@@ -483,6 +491,9 @@ export const FacultyPortfolioView: React.FC = () => {
         </div>
       </div>
 
+      {currentFaculty && (canManageFolder || user?.role === 'ADMIN' || user?.role === 'HOD') &&
+        <PortfolioReport key={currentFaculty.userId + '-' + allItems.length} facultyId={currentFaculty.userId}
+          years={[...new Set([...academicYears, ...allItems.filter(i => i.facultyUserId === selectedFacultyId).map(i => i.academicYear)])]} />}
       {/* VIEW 1: ROOT DIRECTORY - ALL FACULTY FOLDERS */}
       {!selectedFacultyId && (
         <div className="space-y-6">
@@ -1206,9 +1217,7 @@ export const FacultyPortfolioView: React.FC = () => {
                     onChange={(e) => setFormData({ ...formData, academicYear: e.target.value })}
                     className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white"
                   >
-                    <option value="2026-27">2026-27 (Current)</option>
-                    <option value="2025-26">2025-26</option>
-                    <option value="2024-25">2024-25</option>
+                    {academicYears.map(year => <option key={year}>{year}</option>)}
                   </select>
                 </div>
 

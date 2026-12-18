@@ -3725,7 +3725,7 @@ apiRouter.post(
     const { category, title, academicYear, eventDate, details, evidenceDocUrl, evidenceDocName } =
       req.body;
 
-    if (!category || !title || !eventDate) {
+    if (typeof category !== 'string' || !category.trim() || typeof title !== 'string' || !title.trim() || typeof eventDate !== 'string' || !Number.isFinite(Date.parse(eventDate))) {
       return res.status(400).json({ error: 'Category, title, and event date are required.' });
     }
 
@@ -3744,7 +3744,7 @@ apiRouter.post(
       details: details || {},
       evidenceDocUrl,
       evidenceDocName,
-      status: 'VERIFIED',
+      status: 'RECORDED',
       createdAt: new Date().toISOString(),
     };
 
@@ -4487,11 +4487,11 @@ apiRouter.post(
 
     const selectedYear = academicYear || data.institution.currentAcademicYear;
 
-    // Retrieve verified records strictly from database
+    if (!targetUser || !targetProfile || !targetDept) return res.status(404).json({ error: 'Staff profile not found.' });
     const records = data.portfolioItems.filter(
       (p) =>
         p.facultyUserId === targetUserId &&
-        (p.academicYear === selectedYear || !academicYear)
+        p.academicYear === selectedYear
     );
 
     const reportPayload = {
@@ -4504,7 +4504,7 @@ apiRouter.post(
     };
 
     try {
-      if (useAi === false) {
+      if (useAi !== true || process.env.FPMS_ALLOW_EXTERNAL_AI !== 'true') {
         const report = generateDeterministicReport(reportPayload);
         return res.json(report);
       } else {

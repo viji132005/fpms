@@ -148,7 +148,15 @@ test('College pilot with an isolated production server', async t => {
   });
   await t.test('Portfolio, circular scope and public feed privacy', async () => {
     await faculty('/portfolio', { category: 'WORKSHOP', title: 'Test', eventDate: '2026-05-10' }, 201);
-    assert.equal((await faculty('/portfolio?scope=mine')).length, 1);
+    const entries = await faculty('/portfolio?scope=mine');
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0].status, 'RECORDED');
+    const query = { facultyUserId: instructor, useAi: false, academicYear: entries[0].academicYear };
+    const report = await faculty('/reports/generate', query);
+    assert.equal(report.sections[0].recordCount, 1);
+    assert.equal(report.statisticalMetrics.verifiedCount, 0);
+    assert.deepEqual((await a('/reports/generate', query)).sections, report.sections);
+    await b('/reports/generate', query, 404);
     assert.deepEqual(await b('/portfolio'), []);
     await a('/notifications/circular', circular, 201);
     assert.ok((await faculty('/notifications')).some(n => n.title === circular.title));

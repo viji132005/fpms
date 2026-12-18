@@ -1,38 +1,37 @@
-# FPMS College Readiness Audit
+# FPMS engineering review
 
-Review date: 2026-12-18. Scope: static inspection of the main branch in viji132005/fpms. This is a **preliminary code review**, NOT acceptance testing or approval for college deployment.
+**18 December 2026 · Fresh installation · MIT Mysore**
 
-## Release decision: BLOCKED
+**Decision** — Proceed to a supervised single-server pilot using synthetic records. College-wide use still needs operator acceptance, a recovery rehearsal, capacity testing and a privacy review. A passing automated run does not establish those conditions.
 
-### Critical blockers observed
-1. **Authentication bypass**: `src/server/routes.ts` accepts a known user ID or email as a bearer/session token. Replace with cryptographically unpredictable, revocable sessions and authorization checks on every protected API.
-2. **Master admin impersonation**: `POST /api/auth/master-admin/request-otp` returns the OTP itself in JSON; the verifier provisions a master account after checking that value. Disable this route for production until an email delivery provider, per-account throttling, attempt limits and audited identity verification exist.
-3. **Passwords**: `src/server/routes.ts` compares passwords as plain text. `src/server/db.ts` seeds predictable passwords and resets privileged passwords at boot. Use Argon2id/scrypt/bcrypt with appropriate parameters, no default production accounts, mandatory reset and a migration strategy.
-4. **Credential exposure**: department `savedCredentials` includes the temporary password and public `GET /api/departments` returns full department objects. Redact credentials from all outputs, and never persist recoverable plaintext passwords.
-5. **Repository-stored data**: `data/fpms_db.json` is committed; `public/assets/aistudio` includes PDFs that may contain student/faculty information. Audit consent and sensitive fields, remove any real personal data and secrets from Git history (not only latest commit), and use protected storage.
-6. **Unprotected internal details**: `GET /api/departments` returns department objects and metadata to unauthenticated visitors. Separate truly public metadata from administration APIs.
+## Findings and corrections
 
-### High priority
-- Data is kept in a JSON file under `data/` and rewritten synchronously. Plan persistent managed database, backups, concurrent writes, migrations and restore drills.
-- Review department-based authorization on every write operation and ensure a department admin cannot edit another department.
-- Introduce CSRF protection or same-site session design; rate-limit login and OTP endpoints.
-- Require environment variables on production startup, configure secret rotation, security headers, HTTPS and request/body size limits.
-- There are existing `*.test.ts` files but no `test` script or observed CI runs on the audited main branch.
-- Deployment script `start: node server.ts` is environment-dependent; verify Node runtime support and build/start in a clean production image before release.
-- Replace the AI Studio generic README with operational setup, accepted hosting, backup policy, user onboarding and support instructions.
+| Area | Limitation observed in the original project | Change in this branch |
+| --- | --- | --- |
+| Installation | Dependency resolution stopped the build before tests started | Resolved the conflicting dependency, standardized on Node 24 and npm, committed a lockfile and verified a clean install |
+| Fresh setup | Startup depended on sample accounts and seed records | One initial administrator, no seeded student or staff records, setup command for local use |
+| Sign-in | Demo credentials and inconsistent session handling | Salted password hashes, time-limited server sessions, HTTP-only cookies, failed-login throttling and first-login password changes |
+| Access | Role detection and department selection were inconsistent between screens and API | Roles come from the signed-in account. Department records are partitioned per request. Staff and HOD permissions have separate tests |
+| Account recovery | The reset form and API used different fields. Existing passwords were displayed repeatedly | Generated temporary passwords appear once. Staff and department resets revoke previous sessions |
+| Persistence | Unreadable data could be replaced on startup. Changes could leak into later requests after failures | Existing files are validated. Successful changes use a request snapshot and temporary-file rename. Invalid storage stops startup |
+| Student records | A test-only bulk clear action sat next to routine tasks | Removed that action and API. Added year and semester checks plus department deletion safeguards |
+| Academic operations | Invalid roster entries, a saved draft or a timetable clash could affect published work | Section publishing checks identities and capacity. Mentor drafts preserve live assignments. Timetables retain published versions and reject tested conflicts |
+| Privacy and notices | Public feed fallback and broad distribution made the audience unclear | Staff posts stay within their department. Administrators and HODs must explicitly enable public display. College-wide circulars require the master account |
+| Portfolios | Default category names and reporting categories disagreed, and new contributions were described as verified | Reports group the actual categories, use the selected year and distinguish entries from verified evidence. The printable report runs locally |
+| Interface | Small screens lost working space to a fixed sidebar. Sign-in included demo shortcuts and some controls opened the wrong screen | Mobile selector, clearer login and first-run screens, corrected profile and report links, keyboard focus and better errors |
+| Performance | The initial production JavaScript included the entire portal | Pages load on demand. The measured entry bundle fell from about 2,086 KB to 272 KB before compression. Additional pages still download their own scripts |
+| Deployment | Static assets and application state were mixed. The production server could fall back to development mode | Production requires a build and HTTPS origin, uses a separate state directory and health endpoint, and serves the logo separately. The Docker image excludes the repository data and sample document directories |
 
-### Product acceptance (must verify with actual role accounts)
-- Master Admin: create department, provision scoped admin, configure academic year.
-- Department Admin/HOD: create staff, import students, assign sections, publish timetables, publish mentor allocation; test invalid conflicts and duplicate uploads.
-- Faculty: complete profile, view assigned timetable, submit tasks, edit portfolio, receive notifications.
-- Cross-role: permissions, empty/error/loading states, mobile layout, accessible forms and button labels, exports and PDF downloads.
-- Data lifecycle: repeated imports, promotion across years, archived timetables, deletion, lost connectivity and restart.
+## Evidence
 
-### Suggested release gate
-- All critical issues fixed, migrated and verified using *synthetic* demo accounts.
-- TypeScript, unit tests, builds and security test suite pass in CI; browser end-to-end workflow tests pass for each role.
-- Dedicated staging deployment, backup-restore rehearsal and written college administrator approval.
-- Do not upload actual student records until these conditions are met.
+The [verification matrix](FEATURE_TEST_MATRIX.md) separates unit tests, server transactions, browser actions and operational checks. The [deployment guide](DEPLOYMENT.md) covers first start, persistence, backups and rollback. GitHub Actions runs the checks against the review branch.
 
-## Review limitations
-No live college deployment, live user accounts or browser end-to-end tests were available during this first review. This file must not be interpreted as a completed functional validation. The CI workflow is newly added and its results must be checked separately.
+## Remaining limitations by priority
+
+1. **Before using real records** — Assign an operator, test master-account recovery, agree access and retention for phone numbers, CVs, student files and portfolio evidence, and review any old repository artifacts independently of the runtime. Keep credentials and real data out of the repository. The pilot has no college SSO, MFA or automated email recovery.
+2. **Before expanding usage** — The service holds JSON state in memory, copies it for each authenticated request and rewrites the file on changes. Uploaded files increase that cost. Sessions and throttling are process-local. Do not run multiple writers. Measure latency, memory, disk growth and simultaneous use with realistic synthetic files before setting a user limit.
+3. **Before relying on it as the official record** — Test backup restoration, academic-year rollover, promotions, complete timetable policies, real report formats, large workbooks and handover to another administrator. Review destructive operations and audit retention. There is no independent approval workflow for portfolio entries.
+4. **Before broad browser support claims** — The automated UI run used Chromium phone and desktop viewports. Physical Android, Edge, Firefox, Safari, screen readers and college network conditions still need acceptance checks.
+5. **Optional integrations** — External AI is disabled by default and untested. The supported report uses recorded activities without a provider. Review consent and the information sent externally before enabling any external integration.
+
+No live college system was modified. The review does not guarantee every button, permission combination, file format or concurrency scenario.

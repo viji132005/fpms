@@ -78,7 +78,7 @@ export const InstitutionSettingsView: React.FC = () => {
     try {
       // 1. Update active department name & code if changed
       if (selectedDeptId) {
-        await authFetch(`/api/departments/${selectedDeptId}`, {
+        const edit = await authFetch(`/api/departments/${selectedDeptId}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -103,7 +103,7 @@ export const InstitutionSettingsView: React.FC = () => {
 
       if (res.ok) {
         setSuccessMsg(
-          `Configuration saved! Active department set to ${customDeptName} (${customDeptCode}). Changes are now reflected across the entire portal.`
+          `Institution settings saved.`
         );
         // Refresh session to update global navbar, header, and active department context
         await refreshAuth();
@@ -195,7 +195,7 @@ export const InstitutionSettingsView: React.FC = () => {
             <span>Active Department Configuration</span>
           </h2>
           <p className="text-xs text-slate-500 mt-1">
-            Setting the active department here dynamically updates the entire portal (Dashboard headers, faculty rosters, student cohorts, and timetable management).
+            Choose the default department for institutional views. Staff keep their assigned department.
           </p>
         </div>
 

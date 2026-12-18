@@ -231,22 +231,14 @@ export interface PortfolioItem {
   facultyUserId: string;
   facultyName: string;
   departmentId: string;
-  category:
-    | 'PUBLICATION'
-    | 'PATENT'
-    | 'FDP'
-    | 'WORKSHOP'
-    | 'CONFERENCE'
-    | 'SEMINAR'
-    | 'CERTIFICATION'
-    | 'AWARD';
+  category: string;
   title: string;
   academicYear: string;
   eventDate: string;
   details: Record<string, any>;
   evidenceDocUrl?: string;
   evidenceDocName?: string;
-  status: 'VERIFIED' | 'DRAFT' | 'REJECTED';
+  status: 'RECORDED' | 'VERIFIED' | 'DRAFT' | 'REJECTED';
   createdAt: string;
 }
 

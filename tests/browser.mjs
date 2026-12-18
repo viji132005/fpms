@@ -1,4 +1,6 @@
 import { chromium } from 'playwright-core';
+import { readFileSync } from 'node:fs';
+import * as xlsx from 'xlsx';
 import assert from 'node:assert/strict';
 import { fixture, owner, secret } from './fixture.mjs';
 import { proxy } from './proxy.mjs';
@@ -97,8 +99,32 @@ try {
   await click('Save Student');
   await page.getByText('Demo Student', { exact: true }).first().waitFor();
   await check('staff and student entry');
+  for (const [option, action, type] of [
+    ['Excel (.xlsx)', 'Download Excel (.xlsx)', 'xlsx'],
+    ['Official College Circular (.pdf)', 'Download Official Circular (.pdf)', 'pdf'],
+  ]) {
+    await click('Export Student Records');
+    await page.getByText(option, { exact: true }).click();
+    const pending = page.waitForEvent('download');
+    await click(action);
+    const download = await pending;
+    const bytes = readFileSync(await download.path());
+    if (type === 'pdf') {
+      assert.equal(bytes.subarray(0, 5).toString(), '%PDF-');
+      assert.ok(bytes.length > 1000);
+    } else {
+      const book = xlsx.read(bytes, { type: 'buffer' });
+      assert.ok(book.SheetNames.some(name => xlsx.utils.sheet_to_csv(book.Sheets[name]).includes('4MH25TE001')));
+    }
+    console.log('PASS student export', type);
+  }
   for (const key of ['section-allocation','mentor-allocation','portfolio','timetables','feed','notifications','security','dashboard']) await navigate(key);
   await page.setViewportSize({ width: 1366, height: 820 });
+  await click('Academic Portfolio');
+  await page.getByText('Demo Faculty', { exact: true }).first().click();
+  await click('Generate report');
+  await page.getByText('No activities recorded for this academic year.').waitFor();
+  await check('department report preview');
   await click('Staff Management');
   await page.getByText('Demo Faculty', { exact: true }).first().waitFor();
   await check('desktop staff directory');
@@ -114,6 +140,18 @@ try {
   await page.locator('aside').waitFor();
   await check('faculty dashboard');
   assert.equal(await page.getByRole('button', { name: 'Staff Management' }).count(), 0);
+  await click('Complete & Register Profile');
+  await click('Academic Portfolio');
+  await click('Open My Dossier Folder');
+  await click('Add Academic Contribution');
+  await page.getByPlaceholder('e.g. Distributed Consensus in Cloud-Edge Environments').fill('Teaching workshop');
+  await click('Upload to Portfolio');
+  await page.getByText('Teaching workshop', { exact: true }).first().waitFor();
+  await click('Generate report');
+  await page.locator('#annual-report').getByText(/Teaching workshop/).waitFor();
+  const pdf = await page.pdf({ format: 'A4' });
+  assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+  await check('faculty registration, contribution and printable report');
 } finally {
   await browser?.close();
   https.close();

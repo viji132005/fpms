@@ -305,17 +305,22 @@ export function exportSectionAllocationCsv(run: StudentSectionAllocationRun): st
     rows.push([
       String(idx + 1),
       s.usn,
-      `"${s.fullName.replace(/"/g, '""')}"`,
+      s.fullName,
       String(s.currentYear),
       String(s.currentSemester),
-      `"${s.assignedSection}"`,
+      s.assignedSection,
       run.performanceMetric || 'N/A',
       s.performanceValue !== null && s.performanceValue !== undefined ? s.performanceValue.toFixed(2) : 'N/A',
-      `"${(s.bandName || 'N/A').replace(/"/g, '""')}"`,
+      s.bandName || 'N/A',
     ]);
   });
 
-  return rows.map((r) => r.join(',')).join('\n');
+  function csvCell(value: string) {
+    const text = String(value ?? '');
+    const safe = /^[\s]*[=+@-]/.test(text) ? "'" + text : text;
+    return '"' + safe.replaceAll('"', '""') + '"';
+  }
+  return rows.map(r => r.map(csvCell).join(',')).join('\n');
 }
 
 export interface SectionAllocationPdfOptions {
